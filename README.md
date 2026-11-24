@@ -126,7 +126,7 @@ TfL BikePoint API
 
 - [x] Live collector for the BikePoint API with error handling and freshness checks
 - [x] Compressed raw snapshots, collected every 5 minutes
-- [ ] Run the collector in the cloud instead of on a laptop
+- [x] Run the collector in the cloud instead of on a laptop
 - [ ] Load snapshots into a SQL database (fact table of station status over time, station dimension table)
 - [ ] Add TfL historical journey data as a `Trips` fact table
 - [ ] Analytics: how long stations stay empty or full, by station and time of day
@@ -148,6 +148,14 @@ python3 src/collector.py
 ```
 
 Run it from the project root. Snapshots are saved to `data/raw/`, which is excluded from the repository. Stop with `Ctrl + C`.
+
+---
+
+### Running in the cloud
+
+The collector runs 24/7 on an AWS EC2 instance (Ubuntu 24.04) as a systemd
+service. The service definition is in `deploy/collector.service`. systemd
+restarts the collector automatically if it crashes or the server reboots.
 
 ---
 

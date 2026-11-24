@@ -1,0 +1,14 @@
+[Unit]
+Description=TfL BikePoint collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/urban-mobility-intelligence
+ExecStart=/home/ubuntu/urban-mobility-intelligence/.venv/bin/python -u src/collector.py
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
