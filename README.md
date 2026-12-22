@@ -27,6 +27,8 @@ The operations team moves bikes between stations by van, but needs to know **whe
 
 ## First results
 
+![Dashboard for operations: van list and map of lost revenue](docs/dashboard_operations.png)
+
 Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (97.9% of the time covered) and 669,429 TfL journeys from about the same weeks one year earlier (16 November to 15 December 2025).
 
 **Empty stations cost an estimated £5,000 to £19,000 a week.** The high figure is 5.7% of normal weekly revenue at single-ride prices, or about 9,000 lost trips. Another 8,700 returns a week meet a full station. On average, 57 stations are empty and 37 are full at any moment.
@@ -85,6 +87,8 @@ The build is incremental: files already loaded are skipped, and running it twice
 ### Dashboard (`dashboard/app.py`)
 
 One view per stakeholder: a ranked van list for **operations**, station rankings for **borough leads**, and demand against empty time for **station managers**.
+
+![Dashboard for borough leads: ranking and when each zone runs empty](docs/dashboard_boroughs.png)
 
 ### AI assistant (`src/ask.py`)
 
