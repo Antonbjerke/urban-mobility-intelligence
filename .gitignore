@@ -1,6 +1,17 @@
+# Data: too large for the repository, or rebuilt from the raw files
 /data/
 src/data/
+
+# Secrets
+.env
+.env.*
+.streamlit/secrets.toml
+*.pem
+*.key
+*service-account*.json
+
 __pycache__/
+.pytest_cache/
 .DS_Store
 *.log
 .venv/

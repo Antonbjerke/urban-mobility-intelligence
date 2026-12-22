@@ -1,6 +1,7 @@
-requests
-duckdb
-pandas
-streamlit
-altair
-anthropic
+requests>=2.32,<3
+duckdb>=2.0,<3
+numpy>=2.3,<3
+pandas>=3.0,<4
+streamlit>=1.69,<2
+altair>=6.4,<7
+anthropic>=2.24,<3
