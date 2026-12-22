@@ -12,6 +12,7 @@ import os
 import duckdb
 
 import config
+import refill_plan
 from boroughs import find_borough, find_zone, load_boroughs
 
 # Errors caused by the content of a file. Errors in the SQL itself are not caught:
@@ -133,6 +134,7 @@ def build(database, raw_dir, trips_dir, from_date, to_date, is_demo=False, low_m
                [is_demo, from_date, to_date])
     print_result(db)
     db.close()
+    refill_plan.build(database)
 
 
 if __name__ == "__main__":

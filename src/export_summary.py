@@ -13,7 +13,7 @@ import duckdb
 import config
 
 TABLES = ["station_summary", "borough_summary", "zone_hour", "lost_hour",
-          "van_list", "trips_day", "build_info"]
+          "van_list", "refill_plan", "trips_day", "build_info"]
 
 
 def export(source, target):

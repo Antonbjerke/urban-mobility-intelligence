@@ -16,6 +16,7 @@ sys.path.insert(0, "src")
 import ask
 import build_database
 import export_summary
+import refill_plan
 from boroughs import find_borough, find_zone, load_boroughs
 
 HEADER = ('"Number","Start date","Start station number","End date","End station","End station number",'
@@ -108,6 +109,12 @@ def test_week_is_five_weekdays(database):
     assert one(database, "SELECT lost_gbp_week FROM station_summary WHERE station_id = 1")[0] == pytest.approx(56.25)
 
 
+def test_bikes_to_bring_covers_a_bad_day(database):
+    # 6 lost trips on average, but the station is empty only half of the time: a bad day needs 12.
+    # It has 10 docks, so 10 bikes is all it can take.
+    assert one(database, "SELECT bikes_to_bring FROM van_list WHERE station_id = 1 AND day_type = 'weekday'")[0] == 10
+
+
 def test_full_and_out_of_service(database):
     assert one(database, "SELECT full_share, blocked_returns FROM lost_hour WHERE station_id = 3") == pytest.approx((1, 12))
     assert one(database, "SELECT COUNT(*) FROM lost_hour WHERE station_id = 4")[0] == 0
@@ -170,3 +177,33 @@ def test_plain_answer_is_only_shown_if_its_numbers_are_real():
     bad = "Waterloo Station 3 loses up to £350 a week."
     assert ask.explain(question, table, model=lambda messages: good) == good
     assert ask.explain(question, table, model=lambda messages: bad) is None
+
+
+def make_station(number, lat, docks=30, **hours):
+    s = refill_plan.Station(number, f"Station {number}", "Test", lat, -0.10, docks)
+    for name, values in hours.items():
+        for hour, value in values.items():
+            getattr(s, name)[hour] = value
+    return s
+
+
+def test_value_of_a_refill():
+    # Hour 9: empty every second day, 10 trips worth 20 pounds lost on average. A bad day needs 20 bikes.
+    s = make_station(1, 51.50, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
+    assert s.need(9 * 60) == (20, 20)
+    assert s.saving(9 * 60, 10) == 10                   # half the bikes, half the money
+    assert s.need(9 * 60 + 30) == (10, 10)              # half the hour is already gone
+    assert s.need(12 * 60) == (0, 0)
+
+
+def test_plan_moves_bikes_from_the_full_station_to_the_empty_one():
+    full = make_station(1, 51.500, full={h: 0.9 for h in range(24)})
+    empty = make_station(2, 51.505, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
+    route = refill_plan.make_plan([full, empty], "morning", vans=1)[0]
+    assert [(stop[1], stop[2].station_id, stop[3], stop[4]) for stop in route] == [("pick up", 1, 15, 15), ("leave", 2, 15, 0)]
+
+
+def test_plan_never_takes_bikes_from_a_station_that_needs_them():
+    both = make_station(1, 51.500, full={h: 0.9 for h in range(24)}, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
+    assert both.spare(8 * 60) == 0
+    assert both.spare(13 * 60) == 15
