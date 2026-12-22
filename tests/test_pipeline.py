@@ -12,6 +12,7 @@ import duckdb
 import pytest
 
 sys.path.insert(0, "src")
+import ask
 import build_database
 from boroughs import find_borough, find_zone, load_boroughs
 
@@ -117,3 +118,37 @@ def test_borough_and_zone():
     assert find_borough(51.5155, -0.0922, boroughs) == "City of London"
     assert find_zone(51.5130, -0.1340) == "central"
     assert find_zone(51.5290, -0.0200) == "outer"
+
+
+@pytest.mark.parametrize("sql", [
+    "DROP TABLE trips",
+    "DELETE FROM trips",
+    "SELECT 1; DROP TABLE trips",
+    "COPY trips TO 'out.csv'",
+    "ATTACH 'other.db'",
+    "not sql at all",
+])
+def test_assistant_refuses_anything_but_one_select(database, sql):
+    with pytest.raises(ValueError):
+        ask.run_sql(sql, database)
+
+
+def test_assistant_cannot_read_files(database):
+    with pytest.raises(duckdb.Error):
+        ask.run_sql("SELECT * FROM read_csv('requirements.txt')", database)
+
+
+def test_assistant_works_while_the_dashboard_is_reading(database):
+    with ask.open_locked(database):
+        assert len(ask.run_sql("SELECT name FROM station_summary", database)) == 3
+
+
+def test_assistant_gets_one_chance_to_fix_its_query(database):
+    answers = iter(["SELECT nam FROM station_summary",
+                    "SELECT name FROM station_summary ORDER BY loss_rank LIMIT 1"])
+    sql, table = ask.ask("Which station loses the most?", database, model=lambda messages: next(answers))
+    assert table.iloc[0, 0] == "Alpha Street, Soho"
+
+
+def test_assistant_admits_what_it_cannot_answer(database):
+    assert ask.ask("What is the weather?", database, model=lambda messages: "CANNOT_ANSWER") == (None, None)
