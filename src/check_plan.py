@@ -57,9 +57,10 @@ def load_day(db, day, station_row):
 
 
 def drive(route, status, trips):
-    """Drive one route on one day. Returns (trips won back, trips that may be lost at the sources)."""
+    """Drive one route on one day. Returns trips won back, the same if every customer gives up at an empty station,
+    and trips that may be lost where the bikes were taken."""
     (bikes_there, free_docks), (turned_away, lost) = np.maximum(status, 0), trips
-    hour_starts, load, won, lost_at_source = np.arange(24) * 60, 0, 0.0, 0.0
+    hour_starts, load, won, won_high, lost_at_source = np.arange(24) * 60, 0, 0.0, 0.0, 0.0
     for minute, action, station, bikes, _, _, _ in route:
         slot = int(minute // STEP)
         if action == "pick up":
@@ -74,16 +75,18 @@ def drive(route, status, trips):
             away = turned_away[station] @ part
             if away > 0:
                 won += lost[station] @ part * min(1, left / away)
-    return won, lost_at_source
+                won_high += min(away, left)
+    return won, won_high, lost_at_source
 
 
 def check(database):
     db = duckdb.connect(database)
+    db.execute("SET memory_limit = '400MB'")            # so it also runs on the small server
     areas = [""] + [r[0] for r in db.execute("SELECT borough FROM borough_summary ORDER BY borough").fetchall()]
     weeks = db.execute("SELECT day_type, week(day), list(day ORDER BY day) FROM days GROUP BY ALL ORDER BY ALL").fetchall()
     station_row = {r[0]: i for i, r in enumerate(db.execute("SELECT station_id FROM station_summary ORDER BY 1").fetchall())}
 
-    results = {}        # (day type, shift, area, van) -> one row per hidden day: promised, won, lost at the source
+    results = {}        # (day type, shift, area, van) -> one row per hidden day: promised, won, won_high, lost at the source
     for day_type, week, days in weeks:
         hide_week(db, week)
         shifts = refill_plan.load_shifts(db, day_type, prefix="seen_")
@@ -92,22 +95,22 @@ def check(database):
             status, trips = load_day(db, day, station_row)
             for (name, area), routes in plans.items():
                 for van in range(refill_plan.VANS):
-                    row = (0.0, 0.0, 0.0)
+                    row = (0.0, 0.0, 0.0, 0.0)
                     if van < len(routes):
                         row = (sum(stop[6] for stop in routes[van]), *drive(routes[van], status, trips))
                     results.setdefault((day_type, name, area, van + 1), []).append(row)
         print(f"{day_type}s in week {week}: plan made from the other weeks, driven on {len(days)} days")
 
     db.execute("""CREATE OR REPLACE TABLE plan_test (day_type VARCHAR, shift VARCHAR, area VARCHAR, van INTEGER,
-        days INTEGER, promised DOUBLE, won DOUBLE, lost_at_source DOUBLE)""")
+        days INTEGER, promised DOUBLE, won DOUBLE, won_high DOUBLE, lost_at_source DOUBLE)""")
     for key, rows in results.items():
         averages = [round(float(x), 2) for x in np.mean(rows, axis=0)]
-        db.execute("INSERT INTO plan_test VALUES (?,?,?,?,?,?,?,?)", [*key, len(rows), *averages])
+        db.execute("INSERT INTO plan_test VALUES (?,?,?,?,?,?,?,?,?)", [*key, len(rows), *averages])
 
-    print(f"\n{'All of London, two vans':28}{'promised':>10}{'won back':>10}{'lost at source':>16}   (trips per day)")
-    for row in db.execute("""SELECT day_type || ' ' || shift, SUM(promised), SUM(won), SUM(lost_at_source)
+    print(f"\n{'All of London, two vans':28}{'promised':>10}{'won back':>10}{'if all give up':>16}{'lost at source':>16}   (trips per day)")
+    for row in db.execute("""SELECT day_type || ' ' || shift, SUM(promised), SUM(won), SUM(won_high), SUM(lost_at_source)
                              FROM plan_test WHERE area = '' AND van <= 2 GROUP BY 1 ORDER BY 1""").fetchall():
-        print(f"{row[0]:28}{row[1]:10.1f}{row[2]:10.1f}{row[3]:16.1f}")
+        print(f"{row[0]:28}{row[1]:10.1f}{row[2]:10.1f}{row[3]:16.1f}{row[4]:16.1f}")
     db.close()
 
 

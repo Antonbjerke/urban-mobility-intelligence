@@ -22,6 +22,7 @@ VANS = 5
 CAPACITY = 20               # bikes per van
 SPEED_KMH = 15              # average in London traffic
 DETOUR = 1.3                # roads are longer than a straight line
+MAX_KM = 3                  # a van stays in one part of the city: longer drives between two stops win nothing in the test
 STOP_MINUTES = 3            # park and open the van
 BIKE_MINUTES = 0.5          # load or unload one bike
 EFFECT_MINUTES = 180        # count what a refill wins back in the first three hours
@@ -73,7 +74,7 @@ class Shift:
         won = self.won[row, self.all, bikes]
         score = won / (self.travel[position] + STOP_MINUTES + bikes * BIKE_MINUTES) * noise
         done = arrival + STOP_MINUTES + bikes * BIKE_MINUTES
-        score[~free | (done > self.end) | (won < MIN_TRIPS)] = 0
+        score[~free | (self.km[position] > MAX_KM) | (done > self.end) | (won < MIN_TRIPS)] = 0
         best = score.argmax()
         return (best, arrival[best], int(bikes[best]), won[best]) if score[best] > 0 else None
 
@@ -108,6 +109,7 @@ class Shift:
         while now < self.end:
             donors = self.all[free & (self.spare[:, int(now // 60)] > 0)]
             if position is not None:
+                donors = donors[self.km[position, donors] <= MAX_KM]
                 donors = donors[np.argsort(self.travel[position, donors])[:12]]      # the closest are enough
             rounds = [self.try_round(position, now, on_board, donor, free, noise) for donor in donors]
             rounds = [r for r in rounds if r]
