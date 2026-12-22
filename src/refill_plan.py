@@ -188,4 +188,4 @@ def build(database):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else config.DATABASE)
+    build(config.find_database(sys.argv[1:2] or [config.DATABASE]))

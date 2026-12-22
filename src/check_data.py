@@ -107,4 +107,4 @@ def check(database):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1] if len(sys.argv) > 1 else config.DATABASE)
+    check(config.find_database(sys.argv[1:2] or [config.DATABASE]))
