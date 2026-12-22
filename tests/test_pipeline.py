@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, "src")
 import ask
 import build_database
+import export_summary
 from boroughs import find_borough, find_zone, load_boroughs
 
 HEADER = ('"Number","Start date","Start station number","End date","End station","End station number",'
@@ -152,3 +153,10 @@ def test_assistant_gets_one_chance_to_fix_its_query(database):
 
 def test_assistant_admits_what_it_cannot_answer(database):
     assert ask.ask("What is the weather?", database, model=lambda messages: "CANNOT_ANSWER") == (None, None)
+
+
+def test_small_export_has_the_same_numbers(database, tmp_path):
+    small = str(tmp_path / "summary.duckdb")
+    export_summary.export(database, small)
+    query = "SELECT SUM(lost_gbp_week), SUM(revenue_week) FROM station_summary"
+    assert one(small, query) == one(database, query)

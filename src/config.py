@@ -3,6 +3,7 @@
 RAW_DIR = "data/raw"
 TRIPS_DIR = "data/trips"
 DATABASE = "data/bikes.duckdb"
+SUMMARY_DATABASE = "data/summary.duckdb"
 BOROUGH_FILE = "reference/london_boroughs.geojson"
 
 # Station history to analyse (London dates, inclusive).

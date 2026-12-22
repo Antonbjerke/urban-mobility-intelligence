@@ -2,7 +2,8 @@
 
     streamlit run dashboard/app.py
 
-Uses data/bikes.duckdb if it exists, otherwise the simulated data/demo.duckdb.
+Uses the first one that exists: data/bikes.duckdb (everything), data/summary.duckdb
+(only the summary tables) or data/demo.duckdb (simulated).
 """
 import os
 import sys
@@ -15,7 +16,9 @@ import config
 from ask import ask, open_locked
 
 BLUE, RED = "#2a78d6", "#d03b3b"
-DATABASE = config.DATABASE if os.path.exists(config.DATABASE) else "data/demo.duckdb"
+# First choice: the full database. Then the small export, then the demo.
+CHOICES = [config.DATABASE, config.SUMMARY_DATABASE, "data/demo.duckdb"]
+DATABASE = next((path for path in CHOICES if os.path.exists(path)), CHOICES[-1])
 
 st.set_page_config(page_title="London bike hire: lost revenue", layout="wide")
 
