@@ -4,6 +4,8 @@
 
 This project builds an end-to-end data pipeline on live data from Transport for London (TfL) to answer that question with numbers a manager can act on.
 
+> **Ongoing project:** I am working on this during my holiday in December 2026, and it is updated as I go.
+>
 > **Status:** the collector has run since 19 November 2026. The database, the analysis, the dashboard and the AI assistant are built, with automated tests. Until the collected history has been run through them, the repository only shows results from [demo data](#try-it-with-demo-data). See the [roadmap](#roadmap).
 
 ---
