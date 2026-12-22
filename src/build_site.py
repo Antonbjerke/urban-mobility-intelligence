@@ -26,48 +26,58 @@ def hours(column, decimals):
 
 QUERIES = {
     "totals": """
-        SELECT round(SUM(lost_gbp_week_min), 2) AS lost_low, round(SUM(lost_gbp_week), 2) AS lost_high, COUNT(*) AS stations
+        SELECT round(SUM(lost_trips_week_low)) AS low, round(SUM(lost_trips_week)) AS lost, round(SUM(lost_trips_week_high)) AS high,
+               round(SUM(lost_gbp_week)) AS gbp, round(SUM(trips_week)) AS trips, COUNT(*) AS stations,
+               (SELECT round(SUM(taken_away)) FROM moved_bikes) AS moved,
+               (SELECT CAST(from_date AS VARCHAR) FROM build_info) AS first_day, (SELECT CAST(to_date AS VARCHAR) FROM build_info) AS last_day
         FROM station_summary""",
     "stations": """
         WITH e AS (SELECT station_id, SUM(ebike_trips) / SUM(trips) AS ebike_share FROM trips_day GROUP BY station_id)
         SELECT s.station_id, name, borough, zone, round(lat, 5) AS lat, round(lon, 5) AS lon, docks,
-               round(trips_week, 1) AS trips_week, round(revenue_week, 2) AS revenue_week,
-               round(lost_trips_week, 2) AS lost_trips_week, round(lost_gbp_week, 2) AS lost_gbp_week,
-               round(lost_gbp_week_min, 2) AS lost_gbp_week_min, round(empty_hours_day, 2) AS empty_hours_day,
+               round(trips_week, 1) AS trips_week, round(lost_trips_week, 2) AS lost, round(lost_trips_week_low, 2) AS lost_low,
+               round(lost_trips_week_high, 2) AS lost_high, round(empty_hours_day, 2) AS empty_hours_day,
                round(full_hours_day, 2) AS full_hours_day, worst_day_type, worst_hour, loss_rank,
-               round(COALESCE(e.ebike_share, 0), 3) AS ebike_share
-        FROM station_summary s LEFT JOIN e USING (station_id) ORDER BY loss_rank, station_id""",
+               round(COALESCE(e.ebike_share, 0), 3) AS ebike_share,
+               round(m.taken_away, 1) AS taken_away, round(m.brought_in, 1) AS brought_in
+        FROM station_summary s LEFT JOIN e USING (station_id) LEFT JOIN moved_bikes m USING (station_id)
+        ORDER BY loss_rank, station_id""",
     "boroughs": """
-        SELECT borough, stations, round(revenue_week, 2) AS revenue_week, round(lost_gbp_week, 2) AS lost_gbp_week,
-               round(avg_lost_per_station, 2) AS avg_lost_per_station,
-               round(median_lost_per_station, 2) AS median_lost_per_station, worst_station, round(loss_rate, 4) AS loss_rate
-        FROM borough_summary ORDER BY lost_gbp_week DESC""",
-    "zones": "SELECT zone, day_type, hour, round(empty_share, 4) AS empty_share FROM zone_hour ORDER BY ALL",
-    "vans": """
+        SELECT borough, stations, round(trips_week) AS trips_week, round(lost_trips_week, 1) AS lost,
+               round(avg_lost_per_station, 2) AS avg_lost, round(median_lost_per_station, 2) AS median_lost,
+               worst_station, round(loss_rate, 4) AS loss_rate
+        FROM borough_summary ORDER BY lost_trips_week DESC""",
+    "zones": """
+        SELECT zone, day_type, hour, round(empty_share, 4) AS empty_share, round(lost_trips, 2) AS lost
+        FROM zone_hour ORDER BY ALL""",
+    "refill": """
         SELECT day_type || '-' || station_id AS id, day_type, station_id, name, borough, from_hour,
-               round(lost_trips, 2) AS lost_trips, round(lost_gbp, 2) AS lost_gbp, bikes_to_bring, take_from,
-               round(take_from_metres) AS take_from_metres
-        FROM van_list ORDER BY day_type, priority""",
+               round(lost_trips, 2) AS lost, bikes_to_bring AS bikes
+        FROM refill_list WHERE lost_trips >= 0.5 ORDER BY day_type, priority""",
     "profiles": f"""
         SELECT station_id, day_type, {hours('100 * empty_share', 1)} AS empty_pct, {hours('100 * full_share', 1)} AS full_pct,
-               {hours('trips_out', 2)} AS trips, {hours('lost_gbp_max', 3)} AS lost_gbp
-        FROM lost_hour GROUP BY ALL ORDER BY ALL""",
-    "days": "SELECT station_id, CAST(day AS VARCHAR) AS day, trips, ebike_trips FROM trips_day ORDER BY ALL",
+               {hours('trips_out', 2)} AS trips, {hours('lost_trips', 3)} AS lost
+        FROM lost_hour WHERE station_id IN (SELECT station_id FROM station_summary) GROUP BY ALL ORDER BY ALL""",
+    "days": """
+        SELECT station_id, CAST(day AS VARCHAR) AS day, trips, ebike_trips FROM trips_day
+        WHERE station_id IN (SELECT station_id FROM station_summary) ORDER BY ALL""",
     "plan": """
         SELECT concat_ws('-', day_type, shift, area, van, stop) AS id, day_type, shift, area, van, stop, minute, action,
-               station_id, name, bikes, on_board, km, saves_gbp
+               station_id, name, bikes, on_board, km, trips_won
         FROM refill_plan ORDER BY day_type, shift, area, van, stop""",
+    "plan_test": """
+        SELECT day_type, shift, area, van, days, promised, won, lost_at_source
+        FROM plan_test WHERE promised > 0 ORDER BY day_type, shift, area, van""",
 }
 
 
 QUESTIONS = {
-    "Which stations in Camden lose the most money?": """SELECT name, round(lost_gbp_week, 2) AS lost_gbp_week, worst_hour
+    "Which stations in Camden lose the most trips?": """SELECT name, round(lost_trips_week) AS lost_trips_a_week, worst_hour
 FROM station_summary
 WHERE borough = 'Camden'
-ORDER BY lost_gbp_week DESC
+ORDER BY lost_trips_week DESC
 LIMIT 5""",
     "Where do we need bikes before the weekday morning rush?": """SELECT name, borough, from_hour, bikes_to_bring
-FROM van_list
+FROM refill_list
 WHERE day_type = 'weekday' AND from_hour BETWEEN 5 AND 9
 ORDER BY priority
 LIMIT 5""",
@@ -76,8 +86,8 @@ LIMIT 5""",
 FROM trips_day
 GROUP BY day_type
 ORDER BY day_type""",
-    "Which boroughs lose the largest share of their revenue?": """SELECT borough, round(100 * loss_rate, 1) AS lost_percent,
-       round(lost_gbp_week, 2) AS lost_gbp_week
+    "Which boroughs lose the largest share of their trips?": """SELECT borough, round(100 * loss_rate, 1) AS lost_percent,
+       round(lost_trips_week) AS lost_trips_a_week
 FROM borough_summary
 ORDER BY loss_rate DESC
 LIMIT 5""",
@@ -126,18 +136,22 @@ def borders(db):
 
 
 def build(database, out=OUT):
-    os.makedirs(out, exist_ok=True)
     db = duckdb.connect(database, read_only=True)
+    if out == OUT and db.execute("SELECT is_demo FROM build_info").fetchone()[0]:
+        raise SystemExit("This is demo data, and the page should only show real data. "
+                         "Its data files are already in docs/data, so there is nothing to build.")
+    os.makedirs(out, exist_ok=True)
     data = {name: rows(db, sql) for name, sql in QUERIES.items()}
     data["borders"] = borders(db)
     db.close()
     data["asked"] = example_questions(database)
-    for name, table in data.items():
+    # Convert everything first: if one table is wrong, no file is touched.
+    texts = {name: json.dumps(table, separators=(",", ":"), default=str, allow_nan=False) for name, table in data.items()}
+    for name, text in texts.items():
         with open(f"{out}/{name}.json", "w") as file:
-            json.dump(table, file, separators=(",", ":"), default=str, allow_nan=False)
-        print(f"{name:10} {len(table):>7,} rows  {os.path.getsize(f'{out}/{name}.json') / 1000:>6.0f} kB")
+            file.write(text)
+        print(f"{name:10} {len(data[name]):>7,} rows  {len(text) / 1000:>6.0f} kB")
 
 
 if __name__ == "__main__":
-    choices = [config.DATABASE, config.SUMMARY_DATABASE]
-    build(sys.argv[1] if len(sys.argv) > 1 else next(path for path in choices if os.path.exists(path)))
+    build(sys.argv[1] if len(sys.argv) > 1 else config.find_database())
