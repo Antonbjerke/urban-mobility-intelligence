@@ -7,6 +7,7 @@
   const params = {};        // the visitor's choices
   const listeners = [], drawings = [], mounted = new Map();
   let version = 0, waiting = false;
+  const FOCUS = 'button, input, [tabindex]';
 
   function load(name) {
     loaded[name] = { status: 'loading', data: [] };
@@ -35,8 +36,9 @@
       if (only && only !== name) continue;
       document.querySelectorAll(`[data-draw="${name}"]`).forEach((el) => {
         if (el.closest('[hidden]')) return;
+        const had = el.contains(document.activeElement) ? [...el.querySelectorAll(FOCUS)].indexOf(document.activeElement) : -1;
         try {
-          if (typeof fn === 'function') { fn(el); return; }
+          if (typeof fn === 'function') { fn(el); if (had >= 0) el.querySelectorAll(FOCUS)[had]?.focus({ preventScroll: true }); return; }
           if (!mounted.has(el)) { el.replaceChildren(); mounted.set(el, fn.mount(el)); }
           fn.update(el, mounted.get(el));
         } catch (error) { console.error(name, error); }
@@ -60,6 +62,6 @@
     params: () => ({ ...params }),
     setParams: (changes) => { Object.assign(params, changes); version += 1; redrawSoon(); },
     onData: (fn) => { listeners.push(fn); redrawSoon(); },
-    setLink: (tab) => { history.replaceState(null, '', '#' + tab); redrawSoon(); },
+    setLink: (tab) => { if (location.hash !== '#/' + tab) history.pushState(null, '', '#/' + tab); redrawSoon(); },
   };
 })();
