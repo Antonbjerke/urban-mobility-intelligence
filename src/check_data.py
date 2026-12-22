@@ -28,12 +28,14 @@ def check(database):
     show(db, "Collection", """
         SELECT COUNT(*) AS snapshots, MIN(ts_london)::VARCHAR AS first, MAX(ts_london)::VARCHAR AS last,
                round(SUM(minutes) / 60, 1) AS hours,
-               round(100 * SUM(minutes) / (COUNT(DISTINCT ts_london::DATE) * 1440), 1) AS pct_covered
-        FROM snapshots""")
+               round(100 * SUM(minutes) / ANY_VALUE((to_date - from_date + 1) * 1440), 1) AS pct_covered
+        FROM snapshots, build_info""")
 
-    show(db, "Days with less than 95% coverage", """
-        SELECT ts_london::DATE::VARCHAR AS day, COUNT(*) AS snapshots, round(SUM(minutes) / 60, 1) AS hours
-        FROM snapshots GROUP BY ts_london::DATE HAVING SUM(minutes) < 0.95 * 1440 ORDER BY 1""")
+    show(db, "Days with less than 95% coverage, also days without any snapshot", """
+        SELECT d::DATE::VARCHAR AS day, COUNT(ts_utc) AS snapshots, round(COALESCE(SUM(minutes), 0) / 60, 1) AS hours
+        FROM build_info, generate_series(from_date, to_date, INTERVAL 1 DAY) AS calendar(d)
+        LEFT JOIN snapshots ON ts_london::DATE = d::DATE
+        GROUP BY d HAVING COALESCE(SUM(minutes), 0) < 0.95 * 1440 ORDER BY 1""")
 
     show(db, "Average per snapshot", """
         SELECT round(COUNT(*) / COUNT(DISTINCT ts_utc), 1) AS stations,
@@ -45,8 +47,17 @@ def check(database):
 
     show(db, "Empty more than 12 hours a day: closed, not empty?", """
         SELECT name, borough, round(empty_hours_day, 1) AS empty_h, round(trips_week, 0) AS trips_week,
-               round(lost_gbp_week, 0) AS lost_gbp
-        FROM station_summary WHERE empty_hours_day > 12 ORDER BY lost_gbp DESC LIMIT 12""")
+               round(lost_trips_week, 0) AS lost_trips
+        FROM station_summary WHERE empty_hours_day > 12 ORDER BY lost_trips DESC LIMIT 12""")
+
+    show(db, "Stations that disappeared during the period (left out)", """
+        SELECT name, last_seen::VARCHAR AS last_seen FROM stations
+        WHERE station_id NOT IN (SELECT station_id FROM open_stations) ORDER BY last_seen""")
+
+    show(db, "Stations with journeys on fewer than 10 days last year: the loss is unknown or uncertain", """
+        SELECT name, borough, round(empty_hours_day, 1) AS empty_h, COUNT(day) AS days_with_journeys
+        FROM station_summary LEFT JOIN trips_day USING (station_id)
+        GROUP BY ALL HAVING COUNT(day) < 10 ORDER BY days_with_journeys, name""")
 
     show(db, "Longest time without any change at an empty station (hours)", """
         WITH marked AS (
@@ -60,25 +71,37 @@ def check(database):
             FROM marked WHERE state = 'EMPTY' GROUP BY station_id, streak
         )
         SELECT s.name, round(MAX(hours), 1) AS longest, arg_max(from_utc, hours)::VARCHAR AS from_utc,
-               round(ANY_VALUE(s.lost_gbp_week), 0) AS lost_gbp
+               round(ANY_VALUE(s.lost_trips_week), 0) AS lost_trips
         FROM streaks JOIN station_summary s USING (station_id)
         GROUP BY s.name ORDER BY longest DESC LIMIT 12""")
 
     show(db, "Result per week", """
-        SELECT round(SUM(lost_gbp_week_min), 0) AS low_gbp, round(SUM(lost_gbp_week), 0) AS high_gbp,
-               round(SUM(lost_trips_week), 0) AS lost_trips, round(SUM(blocked_returns_week), 0) AS blocked,
-               round(SUM(revenue_week), 0) AS revenue,
-               round(100 * SUM(lost_gbp_week) FILTER (loss_rank <= 20) / SUM(lost_gbp_week), 1) AS top20_pct
+        SELECT round(SUM(lost_trips_week_low), 0) AS low, round(SUM(lost_trips_week), 0) AS likely,
+               round(SUM(lost_trips_week_high), 0) AS high, round(SUM(lost_gbp_week), 0) AS likely_gbp,
+               round(SUM(trips_week), 0) AS trips, round(SUM(blocked_returns_week), 0) AS blocked_returns,
+               round(100 * SUM(lost_trips_week) FILTER (loss_rank <= 20) / SUM(lost_trips_week), 1) AS top20_pct
         FROM station_summary""")
 
+    show(db, "Lost trips on every single day (is one odd day behind the result?)", """
+        SELECT day::VARCHAR AS day, day_type, round(SUM(lost_trips), 0) AS lost_trips, round(SUM(turned_away), 0) AS turned_away
+        FROM lost_day GROUP BY day, day_type ORDER BY day""")
+
+    show(db, "Service between 07:00 and 21:00 (percent of the time)", """
+        SELECT round(100 * AVG(1 - empty_share), 1) AS had_a_bike, round(100 * AVG(1 - full_share), 1) AS had_a_free_dock
+        FROM lost_hour WHERE hour BETWEEN 7 AND 20""")
+
     show(db, "Stations that lose the most", """
-        SELECT loss_rank AS rank, name, round(lost_gbp_week, 0) AS high, round(lost_gbp_week_min, 0) AS low,
-               round(empty_hours_day, 1) AS empty_h, round(trips_week, 0) AS trips, worst_day_type AS day, worst_hour AS hour
+        SELECT loss_rank AS rank, name, round(lost_trips_week, 0) AS likely, round(lost_trips_week_low, 0) AS low,
+               round(lost_trips_week_high, 0) AS high, round(empty_hours_day, 1) AS empty_h, round(trips_week, 0) AS trips,
+               worst_day_type AS day, worst_hour AS hour
         FROM station_summary ORDER BY loss_rank LIMIT 12""")
 
     show(db, "Boroughs", """
-        SELECT borough, stations, round(lost_gbp_week, 0) AS lost_gbp, round(100 * loss_rate, 1) AS pct_of_revenue
-        FROM borough_summary ORDER BY lost_gbp_week DESC""")
+        SELECT borough, stations, round(lost_trips_week, 0) AS lost_trips, round(100 * loss_rate, 1) AS pct_of_trips
+        FROM borough_summary ORDER BY lost_trips_week DESC""")
+
+    show(db, "Bikes that TfL's own vans already move on a weekday (2025)", """
+        SELECT round(SUM(taken_away), 0) AS bikes FROM moved_bikes""")
     db.close()
 
 

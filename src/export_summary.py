@@ -12,20 +12,24 @@ import duckdb
 
 import config
 
-TABLES = ["station_summary", "borough_summary", "zone_hour", "lost_hour",
-          "van_list", "refill_plan", "trips_day", "build_info"]
+TABLES = ["station_summary", "borough_summary", "zone_hour", "lost_hour", "lost_day", "spare_bikes", "days",
+          "refill_list", "refill_plan", "plan_test", "moved_bikes", "trips_day", "build_info"]
 
 
 def export(source, target):
-    if os.path.exists(target):
-        os.remove(target)
-    db = duckdb.connect(target)
+    if not os.path.exists(source):
+        raise SystemExit(f"{source} does not exist. Run: python src/build_database.py")
+    part = target + ".part"             # a failed export must not destroy the last good file
+    if os.path.exists(part):
+        os.remove(part)
+    db = duckdb.connect(part)
     db.execute(f"ATTACH '{source}' AS full_db (READ_ONLY)")
     for table in TABLES:
         db.execute(f"CREATE TABLE {table} AS SELECT * FROM full_db.{table}")
         rows = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         print(f"{table:16} {rows:>7,} rows")
     db.close()
+    os.replace(part, target)
     print(f"\n{target}: {os.path.getsize(target) / 1e6:.1f} MB")
 
 
