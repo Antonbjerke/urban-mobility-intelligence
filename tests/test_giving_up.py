@@ -7,14 +7,14 @@ import pytest
 
 def test_share_who_went_on():
     # 24 customers normally come to A between 8 and 9: two every five minutes. A is empty on Wednesday but not on Thursday.
-    # On Wednesday one bike leaves B every five minutes, on Thursday none: half of A's customers went on to B.
+    # One bike normally leaves B every five minutes, on Wednesday two: half of A's customers went on to B.
     db = duckdb.connect()
     build_database.set_variables(db, "2026-12-01", "2026-12-31")
     db.execute(build_database.read_sql("01_schema.sql"))
     db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 30, NULL, 'Test', 'central')",
                    [(1, "001", "A", 51.5), (2, "002", "B", 51.5 + 200 / 111195)])
     for minute in range(0, 60, 5):
-        for day, bikes_a, bikes_b in ((2, 0, 20 - minute // 5), (3, 10, 20)):
+        for day, bikes_a, bikes_b in ((2, 0, 28 - 2 * minute // 5), (3, 10, 28 - minute // 5)):
             time = f"2026-12-0{day} 08:{minute:02d}"
             db.executemany("INSERT INTO station_status VALUES (?, ?, 30, ?, 0, ?)", [(1, time, bikes_a, 30), (2, time, bikes_b, 10)])
     db.execute("CREATE TABLE trips AS SELECT i AS trip_id, i AS bike, 1 AS start_station_id, 2 AS end_station_id, "
