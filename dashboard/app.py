@@ -86,7 +86,7 @@ with operations:
 
     st.subheader("Lost revenue by station")
     points = get("SELECT lat, lon, lost_gbp_week * 2 + 15 AS size FROM station_summary WHERE lost_gbp_week > 1")
-    st.map(points, size="size", color="#d03b3b88")
+    st.map(points, size="size", color="#d03b3b88", zoom=11)
 
 # ---------------------------------------------------------------- Borough leads
 with borough_view:
@@ -94,7 +94,7 @@ with borough_view:
     st.altair_chart(
         alt.Chart(boroughs).mark_bar(color=BLUE, cornerRadiusEnd=4).encode(
             x=alt.X("lost_gbp_week:Q", title="Lost per week (£, high estimate)"),
-            y=alt.Y("borough:N", sort="-x", title=None),
+            y=alt.Y("borough:N", sort="-x", title=None, axis=alt.Axis(labelLimit=220)),
             tooltip=["borough", "stations", alt.Tooltip("lost_gbp_week:Q", format=",.0f"),
                      alt.Tooltip("loss_rate:Q", format=".1%"), "worst_station"]),
         width="stretch")
