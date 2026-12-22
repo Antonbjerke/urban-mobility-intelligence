@@ -27,7 +27,7 @@ The operations team moves bikes between stations by van, but needs to know **whe
 
 ## First results
 
-![Dashboard overview: what it costs, where to go first and when stations run out](docs/dashboard_overview.png)
+![Refill plan: a timed route for each van, with a map and what every stop wins back](docs/page_refill_plan.png)
 
 Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (97.9% of the time covered) and 669,429 TfL journeys from about the same weeks one year earlier (16 November to 15 December 2025).
 
@@ -38,6 +38,7 @@ Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (
 | The 20 worst stations stand for only 12% of the loss | The problem is spread out. Fixing a short list of stations is not enough, so vans need a list by time of day. |
 | Central stations are empty at night (18% of the time at 2 am), outer stations in the late morning (17% at 11 am) | This fits commuters riding in each morning and out each evening. Central and outer stations need vans at different times, so one schedule for the whole city does not fit. |
 | Only 7 stations lose more than £10 per weekday during their worst three hours | Lost fares alone are unlikely to pay for a van trip to one station, so stops need to be combined. Van costs are not in the data. |
+| The best route for one van wins back up to £112 on a weekday evening, about £19 per hour | Refilling pays only if a van and driver cost less than that. The second van wins back less, the third less again. |
 | Waterloo Station 3 loses most if customers give up (£294 a week), but almost nothing if they walk | Another station within 300 m nearly always had a bike. Showing customers the way there may be cheaper than a van. |
 | Exhibition Road, Knightsbridge loses £103 to £173 a week and is empty 8.6 hours a day | The loss is high under both assumptions, so this is a safer place to start. |
 | Westminster loses the most money (£4,900 a week), Hammersmith and Fulham the largest share (9.1% of revenue) | A borough ranking looks different in pounds and in percent, so the dashboard shows both. |
@@ -83,6 +84,19 @@ Python decides which files are new. SQL does the rest, in four files that run in
 | `04_summary.sql` | Calculates lost trips, lost revenue, rankings and the van list |
 
 The build is incremental: files already loaded are skipped, and running it twice changes nothing.
+
+### Best way to refill (`src/refill_plan.py`)
+
+Turns the analysis into a schedule: for every shift, where each van picks up bikes, where it leaves them and when. The planner always asks which next round wins back the most money per minute.
+
+- Bikes are only taken from stations that are often full at that time and do not need them in the next three hours
+- A station that runs empty on every third day needs three times as many bikes as the average suggests, and the plan accounts for that
+- It is a greedy method: a good plan in seconds, not a proven optimum
+- Driving speed, time per stop and van size are assumptions at the top of the file
+
+### Interactive page (`docs/`)
+
+A page anyone can click through without installing anything: the map hour by hour, the refill plan, areas, every single station, and a what-if view. It is plain HTML and JavaScript that reads JSON files written by `src/build_site.py`.
 
 ### Dashboard (`dashboard/app.py`)
 
@@ -202,7 +216,10 @@ TfL BikePoint API
   Summary layer  lost trips, lost revenue, van list
         │
         ▼
-  Dashboard (Streamlit) and AI assistant (text to SQL)
+  Refill plan    a timed route for each van
+        │
+        ├──▶ Interactive page (docs/)
+        └──▶ Dashboard (Streamlit) with AI assistant (text to SQL)
 ```
 
 ---
@@ -218,7 +235,10 @@ TfL BikePoint API
 - [x] Revenue impact: estimated lost trips and lost revenue, ranked list of stations
 - [x] Dashboard with views for station managers, borough managers and operations
 - [x] AI assistant: ask questions in plain English, answered with SQL on the data (built and tested with a stand-in model)
+- [x] Refill plan with a timed route for each van
+- [x] Interactive page that works without installation
 - [ ] Test the assistant with the live model on a list of real questions
+- [ ] Use live station status in the refill plan instead of averages
 - [x] Run the full pipeline on the collected history and publish the first findings
 
 ---
@@ -254,7 +274,14 @@ python src/build_database.py
 streamlit run dashboard/app.py
 ```
 
-The AI assistant needs an API key: `export ANTHROPIC_API_KEY=...`
+### The interactive page
+
+```bash
+python src/build_site.py             # writes docs/data from the database
+python -m http.server -d docs        # then open http://localhost:8000
+```
+
+The AI assistant in the Streamlit dashboard needs an API key: `export ANTHROPIC_API_KEY=...`
 
 ### Tests
 
