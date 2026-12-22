@@ -1,4 +1,6 @@
 requests
 duckdb
 pandas
+streamlit
+altair
 anthropic
