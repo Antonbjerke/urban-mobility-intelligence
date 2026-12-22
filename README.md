@@ -6,7 +6,7 @@ This project builds an end-to-end data pipeline on live data from Transport for 
 
 > **Ongoing project:** I am working on this during my holiday in December 2026, and it is updated as I go.
 >
-> **Status:** the collector has run since 19 November 2026. The database, the analysis, the dashboard and the AI assistant are built, with automated tests. Until the collected history has been run through them, the repository only shows results from [demo data](#try-it-with-demo-data). See the [roadmap](#roadmap).
+> **Status:** the collector has run since 19 November 2026. The database, the analysis, the dashboard and the AI assistant are built, with automated tests. The [first results](#first-results) are based on 8,999 snapshots collected up to 20 December.
 
 ---
 
@@ -22,6 +22,23 @@ The operations team moves bikes between stations by van, but needs to know **whe
 1. Identify which stations are empty or full, and for how long
 2. Estimate the lost trips and lost revenue
 3. Produce a ranked list of stations that need attention, by time of day
+
+---
+
+## First results
+
+Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (97.9% of the time covered) and 669,429 TfL journeys from the same weeks in 2025.
+
+**Empty stations cost an estimated £5,000 to £19,000 a week.** The high figure is 5.7% of normal weekly revenue at single-ride prices, or about 9,000 lost trips. Another 8,700 returns a week meet a full station. On average, 57 stations are empty and 37 are full at any moment.
+
+| What the data shows | What it means for operations |
+|---|---|
+| The 20 worst stations stand for only 12% of the loss | The problem is spread out. Fixing a short list of stations is not enough, so vans need a list by time of day. |
+| Waterloo Station 3 loses most if customers give up (£294 a week), but almost nothing if they walk | Another station within 300 m nearly always had a bike. Showing customers the way there may be cheaper than a van. |
+| Exhibition Road, Knightsbridge loses £103 to £173 a week and is empty 8.6 hours a day | The loss is high under both assumptions, so this is a safer place to start. |
+| Westminster loses the most money (£4,900 a week), Hammersmith and Fulham the largest share (9.1% of revenue) | A borough ranking looks different in pounds and in percent, so the dashboard shows both. |
+
+These are estimates, not measured losses. See [how lost revenue is estimated](#how-lost-revenue-is-estimated).
 
 ---
 
@@ -127,6 +144,14 @@ The naive definition missed almost **9 out of 10** stations where customers coul
 
 The feed contained 792 stations before the migration, 784 on 17 November and 800 on 18 November 2026. The pipeline never assumes a fixed station count.
 
+### 5. Checking the database against the collector's own log
+
+`src/check_data.py` looks for problems before the results are trusted. The collector's log and the database were built by different code, so they can check each other: for 1 to 19 December, both give an average of 56.65 empty stations over 5,460 snapshots.
+
+- **Closed stations:** a closed station looks like an empty one and would inflate the loss. No station was empty more than 12 hours a day on average, although a few stood empty for one to three days in a row.
+- **One broken snapshot** out of 9,448 listed the same property twice for a station. It is skipped and reported, not guessed.
+
+
 ---
 
 ## Design decisions
@@ -178,7 +203,7 @@ TfL BikePoint API
 - [x] Revenue impact: estimated lost trips and lost revenue, ranked list of stations
 - [x] Dashboard with views for station managers, borough managers and operations
 - [x] AI assistant: ask questions in plain English, answered with SQL on the data
-- [ ] Run the full pipeline on the collected history and publish the findings
+- [x] Run the full pipeline on the collected history and publish the first findings
 
 ---
 
@@ -228,13 +253,13 @@ The tests build a tiny database where every expected number can be worked out by
 
 The collector runs 24/7 on a Google Cloud e2-micro server as a systemd service. The service definition is in `deploy/collector.service` (change the user name and paths to match the server). systemd restarts the collector automatically if it crashes or the server reboots.
 
-The database can be built on the same small server with `python src/build_database.py --low-memory`, so only one database file has to be downloaded instead of thousands of snapshots.
+The database can be built on the same small server with `python src/build_database.py --low-memory`, and `python src/export_summary.py` then writes the summary tables to a file of about 3 MB. That file is all the dashboard needs.
 
 ---
 
 ## Assumptions
 
-- **Pricing:** £1.65 per started 30 minutes for a classic bike and £3.00 for an e-bike. All assumptions are in `src/config.py`.
+- **Pricing:** £1.65 per started 30 minutes for a classic bike and £3.00 for an e-bike, [TfL's single-ride prices](https://tfl.gov.uk/how-to-pay/check-travel-costs/santander-cycles-what-you-pay), checked on 22 December 2026. All assumptions are in `src/config.py`.
 - **Zones:** central is within 3.5 km of Charing Cross, inner within 6 km, outer beyond that.
 - **Gaps in the collection** are left out, not guessed: a snapshot never counts for more than 10 minutes.
 - **Docked bikes are assumed to be usable.** The API does not say whether a docked bike is broken.
