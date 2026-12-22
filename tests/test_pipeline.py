@@ -1,77 +1,18 @@
-"""Small tests with numbers that can be checked by hand.
+"""Raw files -> clean tables -> summary tables.
 
     python -m pytest
 """
 import gzip
 import json
-import os
-import sys
-from datetime import datetime, timedelta
 
-import duckdb
-import pandas as pd
-import pytest
-
-sys.path.insert(0, "src")
-import ask
 import build_database
+import build_site
+import check_plan
+import duckdb
 import export_summary
-import refill_plan
+import pytest
 from boroughs import find_borough, find_zone, load_boroughs
-
-HEADER = ('"Number","Start date","Start station number","End date","End station","End station number",'
-          '"Start station","Bike number","Bike model","Total duration","Total duration (ms)"\n')
-
-
-def station(number, terminal, name, lat, lon, docks, bikes, empty):
-    values = {"TerminalName": terminal, "NbDocks": docks, "NbBikes": bikes,
-              "NbEBikes": 0, "NbEmptyDocks": empty}
-    return {"id": f"BikePoints_{number}", "commonName": name, "lat": lat, "lon": lon,
-            "additionalProperties": [{"key": k, "value": str(v)} for k, v in values.items()]}
-
-
-@pytest.fixture(scope="module")
-def database(tmp_path_factory):
-    """One Wednesday, 08:00 to 09:00, twelve snapshots.
-
-    A is empty the first 30 minutes. B, 110 m away, is empty only the first 15.
-    C is far away, always full. D reports 0 bikes and 0 free docks: out of service.
-    """
-    folder = tmp_path_factory.mktemp("data")
-    os.makedirs(folder / "raw")
-    os.makedirs(folder / "trips")
-    start = datetime(2026, 12, 2, 8, 0)
-    for i in range(12):
-        stations = [
-            station(1, "001", "Alpha Street , Soho", 51.5130, -0.1340, 10, 0 if i < 6 else 5, 10 if i < 6 else 5),
-            station(2, "002", "Beta Street, Soho", 51.5140, -0.1340, 10, 0 if i < 3 else 4, 10 if i < 3 else 6),
-            station(3, "STAT-3", "Gamma Road, Bow", 51.5290, -0.0200, 10, 8, 0),
-            station(4, "004", "Delta Road, Bow", 51.5300, -0.0210, 10, 0, 0),
-            station(5, "005", "Broken, Bow", 51.5310, -0.0220, 10, 12, 0),
-        ]
-        time = start + timedelta(minutes=5 * i)
-        with gzip.open(folder / "raw" / f"bikepoint_{time:%Y-%m-%d_%H%M}.json.gz", "wt") as file:
-            json.dump(stations, file)
-
-    # One Wednesday a year earlier: 12 trips from A between 8 and 9, ten classic and two e-bikes.
-    rows, number = [], 1
-    for i in range(12):
-        model = "PBSC_EBIKE" if i >= 10 else "CLASSIC"
-        rows.append(f'"{number}","2025-12-03 08:{i:02d}","001","2025-12-03 08:{i + 20:02d}","Gamma Road, Bow",'
-                    f'"OLD-3","Alpha Street, Soho","9","{model}","20m","1200000"\n')
-        number += 1
-    # 31 minutes = two started periods. And a faulty bike put straight back: not a trip.
-    rows.append(f'"{number}","2025-12-03 12:00","002","2025-12-03 12:31","Beta Street, Soho","002",'
-                f'"Beta Street, Soho","9","CLASSIC","31m","1860000"\n')
-    rows.append(f'"{number + 1}","2025-12-03 12:00","002","2025-12-03 12:01","Beta Street, Soho","002",'
-                f'"Beta Street, Soho","9","CLASSIC","1m","60000"\n')
-    with open(folder / "trips" / "1JourneyDataExtractTest.csv", "w") as file:
-        file.write(HEADER + "".join(rows))
-
-    path = str(folder / "test.duckdb")
-    for _ in range(2):      # building twice must not change anything
-        build_database.build(path, str(folder / "raw"), str(folder / "trips"), "2026-12-01", "2026-12-31")
-    return path
+from conftest import station
 
 
 def one(database, sql):
@@ -81,38 +22,46 @@ def one(database, sql):
 
 def test_nothing_is_loaded_twice(database):
     assert one(database, "SELECT COUNT(*) FROM station_status")[0] == 4 * 12   # station 5 is skipped
-    assert one(database, "SELECT COUNT(*) FROM trips")[0] == 13
-
-
-def test_price_per_started_half_hour(database):
-    assert one(database, "SELECT price_gbp FROM trips WHERE trip_id = 1")[0] == 1.65
-    assert one(database, "SELECT price_gbp FROM trips WHERE trip_id = 11")[0] == 3.00
-    assert one(database, "SELECT price_gbp FROM trips WHERE trip_id = 13")[0] == 3.30
+    assert one(database, "SELECT COUNT(*) FROM trips")[0] == 14
 
 
 def test_station_with_new_number_is_matched_by_name(database):
     assert one(database, "SELECT DISTINCT end_station_id FROM trips WHERE trip_id <= 12")[0] == 3
 
 
+def test_reused_number_in_another_area_is_not_a_match(database):
+    assert one(database, "SELECT start_station_id, end_station_id FROM trips WHERE trip_id = 15") == (None, 2)
+
+
 def test_lost_trips(database):
-    # Empty 30 of 60 minutes x 12 normal trips = 6 lost trips.
-    # Value: half of (10 x 1.65 + 2 x 3.00) = half of 22.50 = 11.25.
-    # B has bikes after 15 minutes, so only 15 of 60 minutes are lost if people walk: 3 trips, 5.625.
-    share, high, low, gbp, gbp_low = one(database, """
-        SELECT empty_share, lost_trips_max, lost_trips_min, lost_gbp_max, lost_gbp_min
+    # A is empty 30 of 60 minutes x 12 normal trips = 6 customers turned away. That is the high answer.
+    # The first 15 minutes B is empty too, and no other bike is near: all 3 customers give up.
+    # The next 15 minutes B, 111 metres away, has bikes: 111 x 0.194% = 22% of 3 customers give up.
+    share, high, likely, low = one(database, """
+        SELECT empty_share, lost_trips_high, lost_trips, lost_trips_low
         FROM lost_hour WHERE station_id = 1 AND hour = 8 AND day_type = 'weekday'""")
     assert (share, high, low) == pytest.approx((0.5, 6, 3))
-    assert (gbp, gbp_low) == pytest.approx((11.25, 5.625))
+    assert likely == pytest.approx(3 + 3 * 111.2 * 0.00194, abs=0.01)
 
 
-def test_week_is_five_weekdays(database):
-    assert one(database, "SELECT lost_gbp_week FROM station_summary WHERE station_id = 1")[0] == pytest.approx(56.25)
+def test_week_is_five_weekdays_and_a_trip_is_worth_the_average_income(database):
+    trips, pounds = one(database, "SELECT lost_trips_week, lost_gbp_week FROM station_summary WHERE station_id = 1")
+    assert trips == pytest.approx(5 * 3.647, abs=0.05)
+    assert pounds == pytest.approx(trips * 9.6 / 9.0)
 
 
-def test_bikes_to_bring_covers_a_bad_day(database):
-    # 6 lost trips on average, but the station is empty only half of the time: a bad day needs 12.
-    # It has 10 docks, so 10 bikes is all it can take.
-    assert one(database, "SELECT bikes_to_bring FROM van_list WHERE station_id = 1 AND day_type = 'weekday'")[0] == 10
+def test_bikes_to_bring_is_what_a_bad_day_needs(database):
+    assert one(database, "SELECT bikes_to_bring FROM refill_list WHERE station_id = 1 AND day_type = 'weekday'")[0] == 6
+
+
+def test_bikes_unused_for_the_rest_of_the_day_are_spare(database):
+    assert one(database, "SELECT bikes FROM spare_bikes WHERE station_id = 3 AND hour = 8")[0] == 8
+    assert one(database, "SELECT bikes FROM spare_bikes WHERE station_id = 1 AND hour = 8")[0] == 0
+
+
+def test_bike_that_starts_somewhere_else_was_carried_by_van(database):
+    assert one(database, "SELECT taken_away, brought_in FROM moved_bikes WHERE station_id = 3") == (1, 0)
+    assert one(database, "SELECT taken_away, brought_in FROM moved_bikes WHERE station_id = 2") == (0, 1)
 
 
 def test_full_and_out_of_service(database):
@@ -129,81 +78,146 @@ def test_borough_and_zone():
     assert find_zone(51.5290, -0.0200) == "outer"
 
 
-@pytest.mark.parametrize("sql", [
-    "DROP TABLE trips",
-    "DELETE FROM trips",
-    "SELECT 1; DROP TABLE trips",
-    "COPY trips TO 'out.csv'",
-    "ATTACH 'other.db'",
-    "not sql at all",
-])
-def test_assistant_refuses_anything_but_one_select(database, sql):
-    with pytest.raises(ValueError):
-        ask.run_sql(sql, database)
-
-
-def test_assistant_cannot_read_files(database):
-    with pytest.raises(duckdb.Error):
-        ask.run_sql("SELECT * FROM read_csv('requirements.txt')", database)
-
-
-def test_assistant_works_while_the_dashboard_is_reading(database):
-    with ask.open_locked(database):
-        assert len(ask.run_sql("SELECT name FROM station_summary", database)) == 3
-
-
-def test_assistant_gets_one_chance_to_fix_its_query(database):
-    answers = iter(["SELECT nam FROM station_summary",
-                    "SELECT name FROM station_summary ORDER BY loss_rank LIMIT 1"])
-    sql, table = ask.ask("Which station loses the most?", database, model=lambda messages: next(answers))
-    assert table.iloc[0, 0] == "Alpha Street, Soho"
-
-
-def test_assistant_admits_what_it_cannot_answer(database):
-    assert ask.ask("What is the weather?", database, model=lambda messages: "CANNOT_ANSWER") == (None, None)
-
-
 def test_small_export_has_the_same_numbers(database, tmp_path):
+    check_plan.check(database)
     small = str(tmp_path / "summary.duckdb")
     export_summary.export(database, small)
-    query = "SELECT SUM(lost_gbp_week), SUM(revenue_week) FROM station_summary"
+    query = "SELECT SUM(lost_gbp_week), SUM(trips_week) FROM station_summary"
     assert one(small, query) == one(database, query)
 
 
-def test_plain_answer_is_only_shown_if_its_numbers_are_real():
-    table = pd.DataFrame({"name": ["Waterloo Station 3"], "lost_gbp_week": [293.71], "worst_hour": [9], "share": [0.057]})
-    question = "Which station loses the most?"
-    good = "Waterloo Station 3 loses up to £294 a week, about 6% of its fares. The worst hour is 09:00."
-    bad = "Waterloo Station 3 loses up to £350 a week."
-    assert ask.explain(question, table, model=lambda messages: good) == good
-    assert ask.explain(question, table, model=lambda messages: bad) is None
+def test_failed_export_keeps_the_last_good_file(database, tmp_path):
+    small = tmp_path / "summary.duckdb"
+    small.write_text("the last good file")
+    with pytest.raises(SystemExit):
+        export_summary.export(str(tmp_path / "missing.duckdb"), str(small))
+    assert small.read_text() == "the last good file"
 
 
-def make_station(number, lat, docks=30, **hours):
-    s = refill_plan.Station(number, f"Station {number}", "Test", lat, -0.10, docks)
-    for name, values in hours.items():
-        for hour, value in values.items():
-            getattr(s, name)[hour] = value
-    return s
+def test_public_page_is_never_built_from_demo_data(tmp_path):
+    path = str(tmp_path / "demo.duckdb")
+    with duckdb.connect(path) as db:
+        db.execute("CREATE TABLE build_info AS SELECT true AS is_demo")
+    with pytest.raises(SystemExit):
+        build_site.build(path)
 
 
-def test_value_of_a_refill():
-    # Hour 9: empty every second day, 10 trips worth 20 pounds lost on average. A bad day needs 20 bikes.
-    s = make_station(1, 51.50, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
-    assert s.need(9 * 60) == (20, 20)
-    assert s.saving(9 * 60, 10) == 10                   # half the bikes, half the money
-    assert s.need(9 * 60 + 30) == (10, 10)              # half the hour is already gone
-    assert s.need(12 * 60) == (0, 0)
+# ---------------------------------------------------------------- Loading files that are not as they should be
+def write_snapshot(folder, name, stations):
+    with gzip.open(folder / name, "wt") as file:
+        json.dump(stations, file)
 
 
-def test_plan_moves_bikes_from_the_full_station_to_the_empty_one():
-    full = make_station(1, 51.500, full={h: 0.9 for h in range(24)})
-    empty = make_station(2, 51.505, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
-    route = refill_plan.make_plan([full, empty], "morning", vans=1)[0]
-    assert [(stop[1], stop[2].station_id, stop[3], stop[4]) for stop in route] == [("pick up", 1, 15, 15), ("leave", 2, 15, 0)]
+def test_damaged_snapshot_is_skipped_and_loaded_once_it_is_repaired(tmp_path, capsys):
+    good = [station(1, "001", "Alpha Street, Soho", 51.5, -0.1, 10, 3, 7)]
+    renamed = json.loads(json.dumps(good).replace("NbEmptyDocks", "EmptyDocks"))        # as if TfL changes a name
+    twice = [dict(good[0], additionalProperties=good[0]["additionalProperties"] * 2)]   # this has happened
+    write_snapshot(tmp_path, "bikepoint_2026-12-02_0800.json.gz", good)
+    write_snapshot(tmp_path, "bikepoint_2026-12-02_0805.json.gz", [])
+    write_snapshot(tmp_path, "bikepoint_2026-12-02_0810.json.gz", renamed)
+    write_snapshot(tmp_path, "bikepoint_2026-12-02_0815.json.gz", twice)
+    (tmp_path / "bikepoint_2026-12-02_0820.json.gz").write_bytes(b"cut off")
+    write_snapshot(tmp_path, "bikepoint_2026-12-02_0800 (1).json.gz", good)             # a copy must not count twice
+
+    db = duckdb.connect()
+    db.execute(build_database.read_sql("01_schema.sql"))
+    build_database.load_snapshots(db, tmp_path, batch_size=100)
+    assert db.execute("SELECT COUNT(*) FROM station_status").fetchone()[0] == 1
+    assert capsys.readouterr().out.count("SKIPPED") == 4
+
+    for minute in ("05", "10", "15", "20"):
+        write_snapshot(tmp_path, f"bikepoint_2026-12-02_08{minute}.json.gz", good)
+    build_database.load_snapshots(db, tmp_path, batch_size=100)
+    assert db.execute("SELECT COUNT(*) FROM station_status").fetchone()[0] == 5
 
 
-def test_plan_never_takes_bikes_from_a_station_that_needs_them():
-    both = make_station(1, 51.500, full={h: 0.9 for h in range(24)}, empty={9: 0.5}, trips={9: 10}, pounds={9: 20})
-    assert both.spare(8 * 60) == 0
-    assert both.spare(13 * 60) == 15
+def test_build_says_what_is_wrong_when_there_is_nothing_to_analyse(tmp_path):
+    path = str(tmp_path / "bikes.duckdb")
+    with pytest.raises(SystemExit, match="No snapshots in"):
+        build_database.build(path, str(tmp_path), str(tmp_path), "2026-12-01", "2026-12-31")
+    write_snapshot(tmp_path, "bikepoint_2027-01-05_0800.json.gz", [station(1, "001", "A, Soho", 51.5, -0.1, 10, 3, 7)])
+    with pytest.raises(SystemExit, match="src/config.py"):
+        build_database.build(path, str(tmp_path), str(tmp_path), "2026-12-01", "2026-12-31")
+
+
+# ---------------------------------------------------------------- The calculation, one week by hand
+def summary(status, trips, from_date="2026-12-01", to_date="2026-12-31", metres=1000):
+    """Two stations. Station 2 always has bikes, but it is 1 km away, which is too far to walk."""
+    db = duckdb.connect()
+    build_database.set_variables(db, from_date, to_date)
+    db.execute(build_database.read_sql("01_schema.sql"))
+    db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 10, NULL, 'Test', 'central')",
+                   [(1, "001", "A", 51.5), (2, "002", "B", 51.5 + metres / 111195)])
+    for time, bikes in status:
+        db.executemany("INSERT INTO station_status VALUES (?, ?, 10, ?, 0, ?)", [(1, time, bikes, 10 - bikes), (2, time, 5, 5)])
+    db.execute("CREATE TABLE trips (trip_id BIGINT, bike VARCHAR, start_station_id INTEGER, end_station_id INTEGER, "
+               "start_time TIMESTAMP, end_time TIMESTAMP, duration_min DOUBLE, bike_type VARCHAR)")
+    db.executemany("INSERT INTO trips VALUES (?, '1', 1, 2, ?, ?, 10, 'classic')", [(i, time, time) for i, time in enumerate(trips)])
+    db.execute(build_database.read_sql("04_summary.sql"))
+    return db
+
+
+def test_a_normal_week_adds_up():
+    # Wednesday: empty at 08:00, bikes at 08:50. Both count 10 minutes (a gap is not guessed): empty half of the time.
+    # Saturday: empty all the time.
+    status = [("2026-12-02 08:00", 0), ("2026-12-02 08:50", 5), ("2026-12-05 08:00", 0), ("2026-12-05 08:05", 0)]
+    # A year earlier: 4 trips on a Wednesday and 2 on a Thursday = 3 per weekday. 1 on a Saturday.
+    trips = ["2025-12-03 08:10"] * 4 + ["2025-12-04 08:10"] * 2 + ["2025-12-06 08:10"]
+    trips_week, low, likely, high, empty_hours, share = summary(status, trips).execute("""
+        SELECT s.trips_week, lost_trips_week_low, s.lost_trips_week, lost_trips_week_high, empty_hours_day, loss_rate
+        FROM station_summary s, borough_summary WHERE station_id = 1""").fetchone()
+    assert trips_week == pytest.approx(5 * 3 + 2 * 1)
+    assert likely == pytest.approx(5 * 0.5 * 3 + 2 * 1 * 1)             # 9.5 of 17
+    assert low == high == pytest.approx(likely)                         # nobody walks 1 km
+    assert empty_hours == pytest.approx((5 * 0.5 + 2 * 1) / 7)
+    assert share == pytest.approx(9.5 / 17)
+
+
+@pytest.mark.parametrize("metres, likely, low", [(200, 0.388, 0), (400, 0.776, 0.776), (600, 1, 1)])
+def test_the_further_away_the_next_bike_is_the_more_give_up(metres, likely, low):
+    # One trip a day, always empty. The low answer is that everyone walks, but only up to 300 metres.
+    db = summary([("2026-12-02 08:00", 0)], ["2025-12-03 08:10"], metres=metres)
+    assert db.execute("SELECT lost_trips, lost_trips_low FROM lost_hour WHERE station_id = 1").fetchone() \
+        == pytest.approx((likely, low), abs=0.001)
+
+
+def test_hours_are_london_time_and_other_dates_are_left_out():
+    # In summer 07:00 UTC is 08:00 in London. Two snapshots of 5 minutes, one of them empty. The third is too late.
+    status = [("2027-06-02 07:00", 0), ("2027-06-02 07:05", 5), ("2027-07-05 03:00", 0)]
+    db = summary(status, ["2025-12-03 08:10"], "2027-06-01", "2027-06-30")
+    assert db.execute("SELECT hour, empty_share FROM lost_hour WHERE station_id = 1").fetchall() == [(8, 0.5)]
+
+
+def test_demand_is_an_average_over_the_days_a_station_was_open():
+    # Station 1 has 6 trips on one Wednesday. The day after, a trip only ends at station 2.
+    db = summary([("2026-12-02 08:00", 5)], ["2025-12-03 08:10"] * 6)
+    db.execute("INSERT INTO trips VALUES (99, '2', NULL, 2, '2025-12-04 08:10', '2025-12-04 08:20', 10, 'classic')")
+    db.execute(build_database.read_sql("04_summary.sql"))
+    assert db.execute("SELECT trips_out FROM demand_hour WHERE station_id = 1").fetchone()[0] == 6
+    assert db.execute("SELECT trips_in FROM demand_hour WHERE station_id = 2").fetchone()[0] == pytest.approx(7 / 2)
+
+
+def test_bikes_are_enough_on_four_days_out_of_five():
+    # 6 trips between 8 and 9. Empty the first 10, 20, 30, 40 and 50 minutes: 1, 2, 3, 4 and 5 customers are turned away.
+    # At nine o'clock there are 3, 4, 5, 6 and 7 bikes that nobody uses for the rest of the day.
+    status = [(f"2026-12-{6 + day:02d} 08:{minute:02d}", 0 if minute < 10 * day else 9) for day in range(1, 6) for minute in range(0, 60, 5)]
+    status += [(f"2026-12-{6 + day:02d} 09:00", 2 + day) for day in range(1, 6)]
+    db = summary(status, ["2025-12-03 08:10"] * 6)
+    assert db.execute("SELECT bikes_to_bring FROM refill_list WHERE station_id = 1").fetchone()[0] == 4
+    assert db.execute("SELECT bikes FROM spare_bikes WHERE station_id = 1 AND hour = 9").fetchone()[0] == 3
+
+
+def test_station_that_disappears_is_left_out():
+    db = summary([("2026-12-02 08:00", 5), ("2026-12-02 08:05", 5)], ["2025-12-03 08:10"])
+    db.execute("INSERT INTO stations VALUES (3, '003', 'C', 51.52, -0.1, 10, NULL, 'Test', 'central')")
+    db.execute("INSERT INTO station_status VALUES (3, '2026-12-02 08:00', 10, 0, 0, 10)")       # gone five minutes later
+    db.execute(build_database.read_sql("04_summary.sql"))
+    assert db.execute("SELECT station_id FROM station_summary ORDER BY 1").fetchall() == [(1,), (2,)]
+
+
+def test_worst_three_hours_in_a_row():
+    # Empty all morning. Trips: 1 at 6, 1 at 7, 5 at 8, 1 at 9 and 4 at 10. The worst three hours are 8 to 11.
+    status = [(f"2026-12-02 {hour:02d}:{minute:02d}", 0) for hour in range(6, 12) for minute in range(0, 60, 5)]
+    trips = [f"2025-12-03 {hour:02d}:10" for hour in (6, 7, 8, 8, 8, 8, 8, 9, 10, 10, 10, 10)]
+    assert summary(status, trips).execute("SELECT from_hour, to_hour, lost_trips, bikes_to_bring FROM refill_list").fetchall() \
+        == [(8, 11, pytest.approx(10), 10)]
