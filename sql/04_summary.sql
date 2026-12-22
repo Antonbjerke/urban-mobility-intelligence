@@ -275,15 +275,22 @@ FROM trips WHERE start_station_id IS NOT NULL
 GROUP BY ALL;
 
 -- 15. BIKES MOVED BY VAN: a bike that ends one trip at A and starts its next trip at B was carried there.
---     This shows the refilling that is already going on. Average per weekday.
+--     This shows the refilling that is already going on. Average per weekday. Left out: moves under
+--     100 metres (two stations side by side) and pauses of more than three days (probably a repair).
 CREATE OR REPLACE TABLE moved_bikes AS
 WITH chain AS (
     SELECT end_station_id AS from_station, end_time,
-           LEAD(start_station_id) OVER (PARTITION BY bike ORDER BY start_time, trip_id) AS to_station
+           LEAD(start_station_id) OVER next_trip AS to_station,
+           LEAD(start_time)       OVER next_trip AS next_start
     FROM trips
+    WINDOW next_trip AS (PARTITION BY bike ORDER BY start_time, trip_id)
 ),
 moves AS (
-    SELECT * FROM chain WHERE from_station <> to_station AND isodow(end_time) <= 5
+    SELECT c.from_station, c.to_station
+    FROM chain c
+    LEFT JOIN neighbours n ON n.station_id = c.from_station AND n.neighbour_id = c.to_station AND n.metres < 100
+    WHERE c.from_station <> c.to_station AND n.metres IS NULL
+      AND isodow(c.end_time) <= 5 AND c.next_start < c.end_time + INTERVAL 3 DAY
 ),
 weekdays AS (
     SELECT COUNT(DISTINCT start_time::DATE) AS n FROM trips WHERE isodow(start_time) <= 5

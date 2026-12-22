@@ -64,6 +64,18 @@ def test_bike_that_starts_somewhere_else_was_carried_by_van(database):
     assert one(database, "SELECT taken_away, brought_in FROM moved_bikes WHERE station_id = 2") == (0, 1)
 
 
+def test_repairs_and_stations_side_by_side_do_not_count_as_refilling():
+    def moved(pause_days, metres, start=1):
+        db = summary([("2026-12-02 08:00", 5)], ["2025-12-03 08:10"], metres=metres)
+        db.execute("INSERT INTO trips VALUES (99, '1', ?, 1, ?, ?, 10, 'classic')", [start] + [f"2025-12-0{3 + pause_days} 09:00"] * 2)
+        db.execute(build_database.read_sql("04_summary.sql"))
+        return db.execute("SELECT SUM(taken_away) > 0 FROM moved_bikes").fetchone()[0]
+    assert moved(pause_days=1, metres=400)              # ended its trip at station 2, starts the next day at station 1
+    assert not moved(pause_days=1, metres=400, start=2)
+    assert not moved(pause_days=5, metres=400)
+    assert not moved(pause_days=1, metres=80)
+
+
 def test_full_and_out_of_service(database):
     assert one(database, "SELECT full_share, blocked_returns FROM lost_hour WHERE station_id = 3") == pytest.approx((1, 12))
     assert one(database, "SELECT COUNT(*) FROM lost_hour WHERE station_id = 4")[0] == 0
