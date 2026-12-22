@@ -19,7 +19,8 @@ TRIP_FILES = [
     "433JourneyDataExtract01Dec2025-15Dec2025.csv",
 ]
 
-# Price per started 30 minutes, pay as you ride (GBP).
+# Price per started 30 minutes, single ride (GBP). Checked on TfL's website 22 December 2026:
+# https://tfl.gov.uk/how-to-pay/check-travel-costs/santander-cycles-what-you-pay
 PRICE_CLASSIC = 1.65
 PRICE_EBIKE = 3.00
 
