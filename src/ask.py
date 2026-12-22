@@ -3,9 +3,11 @@
     export ANTHROPIC_API_KEY=...
     python src/ask.py "Which station in Camden loses the most money?"
 
-The model only writes SQL. It never sees the data and never invents a number:
-every figure in the answer comes from the database, and the SQL is always shown.
+The model is used twice: first to write the SQL, then to put the result into plain words.
+It cannot invent a figure: the numbers come from the database, and a sentence that contains
+a number that is not in the result is thrown away. The table and the SQL are always available.
 """
+import os
 import re
 import sys
 import threading
@@ -60,11 +62,27 @@ Rules:
 """
 
 
-def ask_model(messages):
+SUMMARY_INSTRUCTIONS = """You explain a query result to a manager who is not technical.
+
+- At most two short sentences in plain English. Answer the question first.
+- Use only numbers that are in the table. Do not calculate new ones.
+- Round pounds to whole pounds. Write hours as 08:00.
+- Lost trips and lost money are estimates: write 'about' or 'up to'.
+- No column names, no SQL, no markdown.
+"""
+
+
+def ask_model(messages, instructions=INSTRUCTIONS):
     import anthropic
     client = anthropic.Anthropic()      # reads ANTHROPIC_API_KEY from the environment
     response = client.messages.create(
-        model=MODEL, max_tokens=1000, system=INSTRUCTIONS, messages=messages)
+        model=MODEL,
+        max_tokens=4000,                # the model's thinking counts too, so leave room
+        output_config={"effort": "low"},
+        system=instructions,
+        messages=messages)
+    if response.stop_reason != "end_turn":
+        raise ValueError(f"The model did not finish its answer ({response.stop_reason}).")
     text = "".join(block.text for block in response.content if block.type == "text")
     return re.sub(r"^```(?:sql)?\s*|\s*```$", "", text.strip())
 
@@ -115,12 +133,47 @@ def ask(question, database, model=ask_model):
         return sql, run_sql(sql, database)
 
 
+def numbers_in(text):
+    """'about £1,271 at 08:00' -> [(1271.0, 0), (8.0, 0)] as (value, decimals)."""
+    text = re.sub(r"(\d{1,2}):00", r"\1", text)
+    found = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+    return [(float(n.replace(",", "")), len(n.partition(".")[2])) for n in found]
+
+
+def only_known_numbers(sentence, question, table):
+    """True if every number in the sentence is in the table (rounding allowed) or the question."""
+    known = [value for value, _ in numbers_in(question)] + [len(table)]
+    for cell in table.to_numpy().ravel():
+        if isinstance(cell, str):
+            known += [value for value, _ in numbers_in(cell)]      # 'Waterloo Station 3'
+        elif cell is not None and cell == cell:                    # skip empty cells
+            try:
+                known += [float(cell), float(cell) * 100]          # 0.06 may be written as 6%
+            except (TypeError, ValueError):
+                known += [value for value, _ in numbers_in(str(cell))]
+    return all(any(round(k, decimals) == value for k in known)
+               for value, decimals in numbers_in(sentence))
+
+
+def explain(question, table, model=None):
+    """Put the result into one or two plain sentences, or None if they cannot be trusted."""
+    if table.empty:
+        return "Nothing in the data matches that question."
+    model = model or (lambda messages: ask_model(messages, SUMMARY_INSTRUCTIONS))
+    content = f"Question: {question}\n\nResult:\n{table.head(20).to_csv(index=False)}"
+    sentence = model([{"role": "user", "content": content}])
+    return sentence if only_known_numbers(sentence, question, table) else None
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit('Usage: python src/ask.py "your question"')
-    query, table = ask(" ".join(sys.argv[1:]), config.DATABASE)
+    text = " ".join(sys.argv[1:])
+    path = config.DATABASE if os.path.exists(config.DATABASE) else config.SUMMARY_DATABASE
+    query, table = ask(text, path)
     if query is None:
         print("That question cannot be answered from this data.")
     else:
-        print(query, "\n")
-        print(table.to_string(index=False))
+        print(explain(text, table) or "Here is the result:", "\n")
+        print(table.to_string(index=False), "\n")
+        print(query)

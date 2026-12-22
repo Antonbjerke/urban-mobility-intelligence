@@ -9,6 +9,7 @@ import sys
 from datetime import datetime, timedelta
 
 import duckdb
+import pandas as pd
 import pytest
 
 sys.path.insert(0, "src")
@@ -160,3 +161,12 @@ def test_small_export_has_the_same_numbers(database, tmp_path):
     export_summary.export(database, small)
     query = "SELECT SUM(lost_gbp_week), SUM(revenue_week) FROM station_summary"
     assert one(small, query) == one(database, query)
+
+
+def test_plain_answer_is_only_shown_if_its_numbers_are_real():
+    table = pd.DataFrame({"name": ["Waterloo Station 3"], "lost_gbp_week": [293.71], "worst_hour": [9], "share": [0.057]})
+    question = "Which station loses the most?"
+    good = "Waterloo Station 3 loses up to £294 a week, about 6% of its fares. The worst hour is 09:00."
+    bad = "Waterloo Station 3 loses up to £350 a week."
+    assert ask.explain(question, table, model=lambda messages: good) == good
+    assert ask.explain(question, table, model=lambda messages: bad) is None
