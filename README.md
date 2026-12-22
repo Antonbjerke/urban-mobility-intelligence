@@ -27,7 +27,7 @@ The operations team moves bikes between stations by van, but needs to know **whe
 
 ## First results
 
-![Dashboard for operations: van list and map of lost revenue](docs/dashboard_operations.png)
+![Dashboard overview: what it costs, where to go first and when stations run out](docs/dashboard_overview.png)
 
 Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (97.9% of the time covered) and 669,429 TfL journeys from about the same weeks one year earlier (16 November to 15 December 2025).
 
@@ -86,13 +86,22 @@ The build is incremental: files already loaded are skipped, and running it twice
 
 ### Dashboard (`dashboard/app.py`)
 
-One view per stakeholder: a ranked van list for **operations**, station rankings for **borough leads**, and demand against empty time for **station managers**.
+Made for people who are not technical. Every page answers one question in one sentence first, and tables and method are folded away for those who want them:
 
-![Dashboard for borough leads: ranking and when each zone runs empty](docs/dashboard_boroughs.png)
+- **Overview** (operations): what it costs, which five stations to refill first, and when
+- **My area** (borough leads): what the area loses and which stations stand for most of it
+- **My station** (station managers): how much the station loses, and at which hours
+- **Ask a question:** plain English in, plain English out
+
+![Dashboard for a station manager: trips lost hour by hour](docs/dashboard_station.png)
 
 ### AI assistant (`src/ask.py`)
 
-Turns a question in plain English into SQL and shows the answer together with the query. The model only writes SQL, so it cannot invent a number. Generated SQL is never trusted: only a single `SELECT` is accepted, and it runs on a read-only connection with no access to files or the internet, a row limit and a time limit.
+Turns a question in plain English into SQL, runs it, and explains the result in one or two plain sentences.
+
+- **It cannot make up a figure.** The numbers come from the database. If the sentence contains a number that is not in the result, the sentence is thrown away and only the table is shown.
+- **Generated SQL is never trusted.** Only a single `SELECT` is accepted, and it runs on a read-only connection with no access to files or the internet, a row limit and a time limit.
+- **The SQL can always be opened** under the answer.
 
 ---
 
@@ -208,7 +217,8 @@ TfL BikePoint API
 - [x] Analytics: how long stations stay empty or full, by station and time of day
 - [x] Revenue impact: estimated lost trips and lost revenue, ranked list of stations
 - [x] Dashboard with views for station managers, borough managers and operations
-- [x] AI assistant: ask questions in plain English, answered with SQL on the data
+- [x] AI assistant: ask questions in plain English, answered with SQL on the data (built and tested with a stand-in model)
+- [ ] Test the assistant with the live model on a list of real questions
 - [x] Run the full pipeline on the collected history and publish the first findings
 
 ---
