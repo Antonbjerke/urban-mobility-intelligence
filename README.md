@@ -4,7 +4,7 @@
 
 This project builds an end-to-end data pipeline on live data from Transport for London (TfL) to answer that question with numbers a manager can act on.
 
-> **Status: work in progress.** Live data collection has been running since 19 November 2026. Analysis, data model and dashboard are being built on top of the collected history. See the [roadmap](#roadmap).
+> **Status:** the collector has run since 19 November 2026. The database, the analysis, the dashboard and the AI assistant are built, with automated tests. Until the collected history has been run through them, the repository only shows results from [demo data](#try-it-with-demo-data). See the [roadmap](#roadmap).
 
 ---
 
@@ -47,6 +47,48 @@ Example log output:
 ```
 
 The collector is built to run unattended: network errors, API errors and unexpected exceptions are logged and the next run continues, so one failure never stops the collection.
+
+### Database (`src/build_database.py` and `sql/`)
+
+Python decides which files are new. SQL does the rest, in four files that run in order:
+
+| File | What it does |
+|---|---|
+| `01_schema.sql` | Creates the tables: `stations` (dimension), `station_status` and `trips` (facts) |
+| `02_load_snapshots.sql` | Reads the compressed JSON snapshots into clean tables |
+| `03_load_trips.sql` | Reads TfL's journey files, matches stations and sets a price per trip |
+| `04_summary.sql` | Calculates lost trips, lost revenue, rankings and the van list |
+
+The build is incremental: files already loaded are skipped, and running it twice changes nothing.
+
+### Dashboard (`dashboard/app.py`)
+
+One view per stakeholder: a ranked van list for **operations**, station rankings for **borough leads**, and demand against empty time for **station managers**.
+
+### AI assistant (`src/ask.py`)
+
+Turns a question in plain English into SQL and shows the answer together with the query. The model only writes SQL, so it cannot invent a number. Generated SQL is never trusted: only a single `SELECT` is accepted, and it runs on a read-only connection with no access to files or the internet, a row limit and a time limit.
+
+---
+
+## How lost revenue is estimated
+
+```
+lost trips   = share of the hour the station was empty  x  trips that normally start there in that hour
+lost revenue = the same share  x  normal revenue in that hour
+```
+
+The result is a range, because nobody knows what a customer does at an empty station:
+
+- **High:** everyone gives up
+- **Low:** everyone walks to another station within 300 m, if one of them has a bike at that moment
+
+Known limits:
+
+- **Demand is from one year earlier** (16 November to 15 December 2025). TfL publishes journeys with several months of delay.
+- **Demand is probably too low at stations that are often empty.** The journey files only contain trips that happened, not the ones that were already lost.
+- **Prices are pay as you ride.** Members pay less per trip, so the revenue figures are on the high side.
+- **Full stations are counted as blocked returns**, not in pounds, because the customer has already paid.
 
 ---
 
@@ -108,16 +150,17 @@ TfL BikePoint API
   └───────────┘
         │
         ▼
-  Raw layer      data/raw/bikepoint_YYYY-MM-DD_HHMM.json.gz   (built)
+  Raw layer      data/raw/bikepoint_YYYY-MM-DD_HHMM.json.gz
         │
         ▼
-  Clean layer    stations and station status over time         (in progress)
+  Clean layer    stations, station_status, trips  (DuckDB)
+        │                                   ▲
+        │                                   └── TfL journey files (CSV)
+        ▼
+  Summary layer  lost trips, lost revenue, van list
         │
         ▼
-  Summary layer  KPIs, lost trips, lost revenue                (planned)
-        │
-        ▼
-  Dashboard and AI assistant                                   (planned)
+  Dashboard (Streamlit) and AI assistant (text to SQL)
 ```
 
 ---
@@ -127,41 +170,71 @@ TfL BikePoint API
 - [x] Live collector for the BikePoint API with error handling and freshness checks
 - [x] Compressed raw snapshots, collected every 5 minutes
 - [x] Run the collector in the cloud instead of on a laptop
-- [ ] Load snapshots into a SQL database (fact table of station status over time, station dimension table)
-- [ ] Add TfL historical journey data as a `Trips` fact table
-- [ ] Analytics: how long stations stay empty or full, by station and time of day
-- [ ] Revenue impact: estimated lost trips and lost revenue, ranked list of stations
-- [ ] Dashboard with views for station managers, borough managers and operations
-- [ ] AI assistant: ask questions in plain English, answered with SQL on the data
+- [x] Load snapshots into a SQL database (fact table of station status over time, station dimension table)
+- [x] Add TfL historical journey data as a `Trips` fact table
+- [x] Analytics: how long stations stay empty or full, by station and time of day
+- [x] Revenue impact: estimated lost trips and lost revenue, ranked list of stations
+- [x] Dashboard with views for station managers, borough managers and operations
+- [x] AI assistant: ask questions in plain English, answered with SQL on the data
+- [ ] Run the full pipeline on the collected history and publish the findings
 
 ---
 
-## Running the collector
+## Running it
 
-Requires Python 3.10 or newer.
+Requires Python 3.12 or newer. Run everything from the project root.
 
 ```bash
 git clone https://github.com/Antonbjerke/urban-mobility-intelligence.git
 cd urban-mobility-intelligence
-python3 -m pip install -r requirements.txt
-python3 src/collector.py
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Run it from the project root. Snapshots are saved to `data/raw/`, which is excluded from the repository. Stop with `Ctrl + C`.
+### Try it with demo data
 
----
+The collected snapshots are too large for the repository. The demo has real stations and real journeys, but **simulated bike availability**, and the dashboard says so.
 
-### Running in the cloud
+```bash
+python src/download_trips.py
+python tools/make_demo_data.py
+python src/build_database.py --demo
+streamlit run dashboard/app.py
+```
 
-The collector runs 24/7 on an AWS EC2 instance (Ubuntu 24.04) as a systemd
-service. The service definition is in `deploy/collector.service`. systemd
-restarts the collector automatically if it crashes or the server reboots.
+### With collected data
+
+```bash
+python src/collector.py          # collects until stopped with Ctrl + C
+python src/download_trips.py
+python src/build_database.py
+streamlit run dashboard/app.py
+```
+
+The AI assistant needs an API key: `export ANTHROPIC_API_KEY=...`
+
+### Tests
+
+```bash
+pip install pytest
+python -m pytest
+```
+
+The tests build a tiny database where every expected number can be worked out by hand.
+
+### Running the collector in the cloud
+
+The collector runs 24/7 on a Google Cloud e2-micro server as a systemd service. The service definition is in `deploy/collector.service` (change the user name and paths to match the server). systemd restarts the collector automatically if it crashes or the server reboots.
+
+The database can be built on the same small server with `python src/build_database.py --low-memory`, so only one database file has to be downloaded instead of thousands of snapshots.
 
 ---
 
 ## Assumptions
 
-- **Pricing** for revenue estimates is planned as £1.65 per started 30-minute period. This is an assumption and will be checked against TfL's published prices before any revenue figures are reported.
+- **Pricing:** £1.65 per started 30 minutes for a classic bike and £3.00 for an e-bike. All assumptions are in `src/config.py`.
+- **Zones:** central is within 3.5 km of Charing Cross, inner within 6 km, outer beyond that.
+- **Gaps in the collection** are left out, not guessed: a snapshot never counts for more than 10 minutes.
 - **Docked bikes are assumed to be usable.** The API does not say whether a docked bike is broken.
 
 ---
