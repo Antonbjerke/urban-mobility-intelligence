@@ -87,7 +87,8 @@ def check(database):
         FROM lost_day GROUP BY day, day_type ORDER BY day""")
 
     show(db, "Service between 07:00 and 21:00 (percent of the time)", """
-        SELECT round(100 * AVG(1 - empty_share), 1) AS had_a_bike, round(100 * AVG(1 - full_share), 1) AS had_a_free_dock
+        SELECT round(100 * SUM((1 - empty_share) * days_per_week) / SUM(days_per_week), 1) AS had_a_bike,
+               round(100 * SUM((1 - full_share) * days_per_week) / SUM(days_per_week), 1) AS had_a_free_dock
         FROM lost_hour WHERE hour BETWEEN 7 AND 20""")
 
     show(db, "Stations that lose the most", """
