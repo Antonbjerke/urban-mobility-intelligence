@@ -22,5 +22,5 @@ def test_share_who_went_on():
     db.execute(build_database.read_sql("04_summary.sql").split("-- 14. DAILY TRIPS")[0])
 
     check_giving_up.prepare(db)
-    share, stations = check_giving_up.share_who_went_on(db, "SELECT a, b FROM close_by WHERE nearest = 1", general_change=0)
-    assert (share, stations) == (pytest.approx(0.5), 1)
+    assert check_giving_up.share_who_went_on(db) == pytest.approx(0.5)
+    assert check_giving_up.share_who_went_on(db, demand=0.5) == pytest.approx(1)        # with half as many customers, everyone went on
