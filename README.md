@@ -34,6 +34,8 @@ Based on 8,999 snapshots of every station from 19 November to 20 December 2026 (
 | What the data shows | What it means for operations |
 |---|---|
 | The 20 worst stations stand for only 12% of the loss | The problem is spread out. Fixing a short list of stations is not enough, so vans need a list by time of day. |
+| Central stations are empty at night (18% of the time at 2 am), outer stations in the late morning (17% at 11 am) | Commuters carry the bikes in each morning and out each evening. Central and outer stations need vans at different times, so one schedule for the whole city does not fit. |
+| Only 7 stations lose more than £10 per weekday during their worst three hours | Lost fares alone rarely pay for a van trip to one station. Stops have to be combined. |
 | Waterloo Station 3 loses most if customers give up (£294 a week), but almost nothing if they walk | Another station within 300 m nearly always had a bike. Showing customers the way there may be cheaper than a van. |
 | Exhibition Road, Knightsbridge loses £103 to £173 a week and is empty 8.6 hours a day | The loss is high under both assumptions, so this is a safer place to start. |
 | Westminster loses the most money (£4,900 a week), Hammersmith and Fulham the largest share (9.1% of revenue) | A borough ranking looks different in pounds and in percent, so the dashboard shows both. |
