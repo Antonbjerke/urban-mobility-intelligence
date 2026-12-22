@@ -3,47 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>London bike hire: where empty stations lose money</title>
-<meta name="description" content="Interactive map and refill plan for London's bike hire, built on live TfL data collected every 5 minutes.">
+<title>London bike hire: where empty stations lose trips</title>
+<meta name="description" content="How many trips London's bike hire loses at empty stations, where and when, and what would help. Built on TfL data collected every 5 minutes.">
+<meta property="og:title" content="Empty bike stations in London: how many trips are lost, and what would help">
+<meta property="og:description" content="A student project by Anton Bjerke, built on TfL data collected every 5 minutes.">
+<meta property="og:image" content="https://antonbjerke.github.io/urban-mobility-intelligence/page_map.png">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="bk">
   <header class="bk-head">
-    <h1>Empty bike stations cost London’s hire scheme up to <span data-draw="high" data-source="totals" data-field="lost_high" data-row="0">—</span> a week</h1>
-    <p>That assumes every customer who finds an empty station gives up. If they all walk to a station within 300 m when it has bikes, the loss is <span data-draw="low" data-source="totals" data-field="lost_low" data-row="0">—</span>. Based on <span data-draw="nstations" data-source="totals" data-field="stations" data-row="0">—</span> stations checked every 5 minutes, 19 November to 20 December 2026.</p>
+    <h1>Empty bike stations cost London about <span data-draw="lost" data-source="totals" data-field="lost" data-row="0">…</span> trips a week</h1>
+    <p>That is 1 in <span data-draw="onein" data-source="totals" data-field="lost" data-row="0">…</span> trips, worth about <span data-draw="value" data-source="totals" data-field="gbp" data-row="0">…</span>. It is a middle estimate, because nobody knows what a customer does at an empty station. If everyone walks up to 300 m for a bike, the loss is <span data-draw="low" data-source="totals" data-field="low" data-row="0">…</span> trips. If everyone gives up, it is <span data-draw="high" data-source="totals" data-field="high" data-row="0">…</span>. Measured at <span data-draw="nstations" data-source="totals" data-field="stations" data-row="0">…</span> stations every 5 minutes, <span data-draw="period" data-source="totals" data-field="first_day" data-row="0">…</span>.</p>
+    <p class="bk-muted">A student project by Anton Bjerke, Information Systems at Linköping University. <a href="https://github.com/Antonbjerke/urban-mobility-intelligence">Code, method and data checks on GitHub</a></p>
   </header>
+
+  <ul class="bk-do" aria-label="What to do about it">
+    <li><b>Point customers to the nearest bike</b> For <span data-draw="walkable" data-source="totals" data-field="low" data-row="0">…</span> of the lost trips there is one within 300 m in a straight line. Test if a sign at the station makes people go there.</li>
+    <li><b>Use the plan for spare van time</b> TfL’s vans moved about <span data-draw="moved" data-source="totals" data-field="moved" data-row="0">…</span> bikes a weekday in 2025. The plan shows which extra stops win back most.</li>
+    <li><b>Do not buy more vans</b> The best extra van wins back about <span data-draw="besthour" data-source="best_van" data-field="per_hour" data-row="0">…</span> an hour. A driver alone costs about £20 an hour.</li>
+    <li><b>Test it on the street first</b> Take two similar groups of stations, refill one of them, swap every week, and count the trips.</li>
+  </ul>
 
   <div class="bk-tabs" role="tablist" aria-label="Views">
     <button role="tab" data-tab="map" aria-selected="true">Map</button>
     <button role="tab" data-tab="vans" aria-selected="false">Refill plan</button>
     <button role="tab" data-tab="areas" aria-selected="false">Areas</button>
     <button role="tab" data-tab="station" aria-selected="false">Station</button>
-    <button role="tab" data-tab="whatif" aria-selected="false">What if</button>
+    <button role="tab" data-tab="whatif" aria-selected="false">What if?</button>
   </div>
 
-  <div class="bk-box">
+  <main class="bk-box">
   <section class="bk-tab" id="map">
     <div class="bk-row between">
       <div class="bk-row">
         <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div>
-        <div class="bk-seg" role="group" aria-label="What the map shows"><button data-set="show=lost" aria-pressed="true">Money lost</button><button data-set="show=empty" aria-pressed="false">Empty</button><button data-set="show=full" aria-pressed="false">Full</button></div>
+        <div class="bk-seg" role="group" aria-label="What the map shows"><button data-set="show=lost" aria-pressed="true">Trips lost</button><button data-set="show=empty" aria-pressed="false">Empty</button><button data-set="show=full" aria-pressed="false">Full</button></div>
         <select class="dash-select" data-draw="areapick" aria-label="Area" data-source="boroughs"></select>
       </div>
       <div class="bk-search"><input type="search" class="bk-find" placeholder="Find a station" aria-label="Find a station" autocomplete="off"><div class="bk-hits" data-draw="hits" data-source="stations"></div></div>
     </div>
     <div class="bk-split">
       <div class="bk-card" id="map-card" data-embeddable>
-        <h2 data-draw="mapline" data-source="by_hour">—</h2>
+        <h2 data-draw="mapline" data-source="by_hour">…</h2>
         <div class="bk-draw bk-map" data-draw="mapdots" data-source="stations profiles borders" style="min-height:240px"></div>
+        <div class="bk-legend" data-draw="legend" data-source="stations"></div>
         <div class="bk-row">
-          <button class="bk-btn solid" id="play" aria-pressed="false"><span class="bk-play">Play the day</span><span class="bk-pause" hidden>Pause</span></button>
+          <button class="bk-btn solid" id="play"><span class="bk-play">Play hour by hour</span><span class="bk-pause" hidden>Pause</span></button>
           <button class="bk-btn" data-set="hour=" aria-pressed="false">Whole day</button>
           <button class="bk-btn" data-plan>Best way to refill</button>
         </div>
+        <p class="bk-muted" data-draw="clocktitle">…</p>
         <div class="bk-draw" data-draw="clock" data-source="by_hour" style="min-height:118px"></div>
-        <p class="bk-muted">Choose a bar to see that hour on the map. Choose a station to see its numbers.</p>
       </div>
       <div class="bk-card" id="picked">
         <div data-draw="card" data-source="stations profiles" style="min-height:200px"></div>
@@ -55,94 +67,95 @@
     <div class="bk-card" id="best">
       <div class="bk-row">
         <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div>
-        <div class="bk-seg" role="group" aria-label="Shift"><button data-set="shift=morning" aria-pressed="true">05 to 11</button><button data-set="shift=midday" aria-pressed="false">11 to 17</button><button data-set="shift=evening" aria-pressed="false">17 to 23</button></div>
+        <div class="bk-seg" role="group" aria-label="Shift"><button data-set="shift=morning" aria-pressed="true">05:00 to 11:00</button><button data-set="shift=midday" aria-pressed="false">11:00 to 17:00</button><button data-set="shift=evening" aria-pressed="false">17:00 to 23:00</button></div>
         <div class="bk-row"><span class="bk-muted" id="vans-label">Vans</span><div class="bk-seg" role="group" aria-labelledby="vans-label"><button data-set="nvans=1" aria-pressed="false">1</button><button data-set="nvans=2" aria-pressed="true">2</button><button data-set="nvans=3" aria-pressed="false">3</button><button data-set="nvans=4" aria-pressed="false">4</button><button data-set="nvans=5" aria-pressed="false">5</button></div></div>
         <select class="dash-select" data-draw="areapick" aria-label="Area" data-source="boroughs"></select>
-        <button class="bk-btn solid" data-plan>Best way to refill</button>
       </div>
-      <p class="bk-muted" id="plan-hint">Choose a shift and the number of vans, and get a timed route for each van: where to pick up bikes, where to leave them and when.</p>
-      <div id="plan" class="bk-tab" hidden>
-        <h2 data-draw="planline" data-source="plan_sum">—</h2>
+      <div id="plan" class="bk-tab">
+        <h2 data-draw="planline" data-source="plan_sum">…</h2>
         <div class="bk-kpis" id="plan-kpis">
-          <div><b data-draw="psaves" data-source="plan_sum" data-field="saves" data-row="0">—</b><span>won back a day, at most</span></div>
-          <div><b data-draw="phour" data-source="plan_sum" data-field="per_hour" data-row="0">—</b><span>per van hour. The plan pays off if a van and driver cost less</span></div>
-          <div><b data-draw="pbikes" data-source="plan_sum" data-field="bikes" data-row="0">—</b><span>bikes moved</span></div>
-          <div><b data-draw="pkm" data-source="plan_sum" data-field="km" data-row="0">—</b><span>km driven</span></div>
+          <div><b data-draw="pwon" data-source="plan_sum" data-field="won" data-row="0">…</b><span>trips won back a day, tested on other days than the plan was made from</span></div>
+          <div><b data-draw="phour" data-source="plan_sum" data-field="per_hour" data-row="0">…</b><span>per van hour. A driver alone costs about £20</span></div>
+          <div><b data-draw="pbikes" data-source="plan_sum" data-field="bikes" data-row="0">…</b><span>bikes moved</span></div>
+          <div><b data-draw="pkm" data-source="plan_sum" data-field="km" data-row="0">…</b><span>km driven</span></div>
         </div>
+        <p data-draw="plantest" data-source="plan_sum">…</p>
         <div class="bk-split">
           <div class="bk-tab">
             <div class="bk-row between"><div class="bk-seg" role="group" aria-label="Van" data-draw="vanpick" data-source="plan"></div>
               <div class="bk-row"><span class="bk-muted" id="copied" hidden>Copied</span><span class="bk-muted" id="not-copied" hidden>Copying is blocked here</span><button class="bk-btn" id="copy-plan">Copy schedule</button></div></div>
             <div class="bk-scroll">
               <table data-source="plan" data-row-key="id">
-                <thead><tr><th data-field="minute">Time</th><th data-field="name">Stop</th><th class="n" data-field="bikes">Bikes</th><th class="n" data-field="on_board">In van</th><th class="n" data-field="saves_gbp">Wins back</th></tr></thead>
+                <thead><tr><th data-field="minute">Arrive</th><th data-field="name">Stop</th><th class="n" data-field="bikes">Bikes</th><th class="n" data-field="on_board">In van</th><th class="n" data-field="trips_won">Trips won</th></tr></thead>
                 <tbody data-draw="planrows"></tbody>
               </table>
             </div>
           </div>
           <div class="bk-tab bk-route">
             <div class="bk-draw" data-draw="route" data-source="plan stations borders" style="min-height:260px"></div>
-            <div class="bk-key"><span><i class="bk-pick"></i>Pick up</span><span><i class="bk-ka"></i>Leave</span></div>
+            <div class="bk-key"><span><i class="bk-pick"></i>Pick up</span><span><i class="bk-ka"></i>Drop off</span><span><i class="bk-other"></i>Other vans</span></div>
           </div>
         </div>
-        <details class="bk-muted">
-          <summary>What the plan assumes</summary>
-          <p>Each van carries 20 bikes and drives 15 km/h on average. A stop takes 3 minutes plus 30 seconds per bike. The route starts at the first pick-up, because the depots are not in the data.</p>
-          <p>Bikes are only taken from stations that are often full at that time and do not need them in the next three hours, and never more than half the docks. A refill is assumed to help for three hours.</p>
-          <p>The planner tries ten routes per van and keeps the best. That gives a good plan, not a proven best one. It is built on averages, so check the live status before leaving.</p>
-        </details>
       </div>
+      <details class="bk-muted">
+        <summary>What the plan assumes, and how it was tested</summary>
+        <p>Each van carries 20 bikes and drives 15 km/h on average. It drives at most 3 km between two stops. A stop takes 3 minutes plus 30 seconds per bike. The route starts at the first pick-up: depots and breaks are not in the plan. Bikes left in the van at the end follow it to the next shift.</p>
+        <p>Bikes are only taken from stations where they stood unused for the rest of the day on at least four days out of five. Every stop gets enough bikes for four days out of five, or what is left in the van, and must win back at least one trip on an average day. A van cannot be everywhere in time, so some stops come after the worst hour has begun. A refill is counted for three hours. Stations are counted one by one, although a refill also helps the stations next to it. Each shift is planned on its own, so the shifts cannot be added up.</p>
+        <p>The test: one week at a time was hidden. A plan was made from the other weeks and driven on the hidden days with the bikes that were really there. Trips that may be lost where the bikes were taken are subtracted. The test shows if the bikes would have been in the right place. Only a trial on the street can show if the customers come.</p>
+        <p>The planner tries ten routes per van and keeps the best of them. A better one may exist. Check the live status on the way, and skip a stop that already has bikes.</p>
+      </details>
     </div>
-    <div class="bk-row">
-      <h2>Or build your own round</h2>
-      <div class="bk-seg" role="group" aria-label="Time of day"><button data-set="part=all" aria-pressed="true">All day</button><button data-set="part=am" aria-pressed="false">Before noon</button><button data-set="part=pm" aria-pressed="false">After noon</button></div>
-    </div>
-    <div class="bk-split">
-      <div class="bk-card" id="van-list" data-embeddable>
-        <h2>Stations to refill, most valuable first</h2>
-        <p class="bk-muted">Each station’s worst three hours in a row. Bikes are what it needs on a day when it runs empty.</p>
-        <div class="bk-scroll">
-          <table data-source="vans" data-row-key="id">
-            <thead><tr><th></th><th data-field="name">Station</th><th class="n" data-field="from_hour">Before</th><th class="n" data-field="bikes_to_bring">Bikes</th><th class="n" data-field="lost_gbp">Loss a day</th></tr></thead>
-            <tbody data-draw="vanrows"></tbody>
-          </table>
+    <details class="bk-own">
+      <summary>Build your own round instead</summary>
+      <div class="bk-tab">
+        <div class="bk-row"><div class="bk-seg" role="group" aria-label="Time of day"><button data-set="part=all" aria-pressed="true">All day</button><button data-set="part=am" aria-pressed="false">Before noon</button><button data-set="part=pm" aria-pressed="false">After noon</button></div></div>
+        <div class="bk-split">
+          <div class="bk-card" id="van-list" data-embeddable>
+            <h2>Stations to refill, most lost trips first</h2>
+            <p class="bk-muted">Each station’s worst three hours in a row. The number of bikes is enough on four days out of five.</p>
+            <div class="bk-scroll">
+              <table data-source="refill" data-row-key="id">
+                <thead><tr><th><span class="bk-hide">Add</span></th><th data-field="name">Station</th><th class="n" data-field="from_hour">Needed by</th><th class="n" data-field="bikes">Bikes</th><th class="n" data-field="lost">Lost in 3 hours</th></tr></thead>
+                <tbody data-draw="vanrows"></tbody>
+              </table>
+            </div>
+            <div><button class="bk-btn" id="more-vans">Show more</button></div>
+          </div>
+          <div class="bk-card" id="round" data-embeddable>
+            <h2>Your round</h2>
+            <p data-draw="roundsum" data-source="round">…</p>
+            <div class="bk-draw bk-near" data-draw="roundlist" data-source="round refill"></div>
+            <div class="bk-row"><button class="bk-btn" id="top5">Pick the top 5</button><button class="bk-btn" id="clear-round">Clear</button></div>
+          </div>
         </div>
-        <div><button class="bk-btn" id="more-vans">Show more</button></div>
       </div>
-      <div class="bk-card" id="round" data-embeddable>
-        <h2>Your round</h2>
-        <div class="bk-big" data-draw="roundsum" data-source="round" data-field="lost_gbp" data-row="0">—</div>
-        <p><span data-draw="roundstops" data-source="round" data-field="stops" data-row="0">—</span> stops, <span data-draw="roundbikes" data-source="round" data-field="bikes" data-row="0">—</span> bikes. The amount is what these stops lose on an average day, so it is the most the round can win back.</p>
-        <div class="bk-draw bk-near" data-draw="roundlist" data-source="round vans"></div>
-        <div class="bk-row"><button class="bk-btn" id="top5">Pick the top 5</button><button class="bk-btn" id="clear-round">Clear</button></div>
-        <p class="bk-muted">Van and driver costs are not in the data. Compare them with this amount.</p>
-      </div>
-    </div>
+    </details>
   </section>
 
   <section class="bk-tab" id="areas" hidden>
     <div class="bk-split">
       <div class="bk-card" id="area-ranking" data-embeddable>
-        <div class="bk-row between"><h2>Which areas lose the most</h2>
-          <div class="bk-seg" role="group" aria-label="Measure"><button data-set="am=lost" aria-pressed="true">£ a week</button><button data-set="am=rate" aria-pressed="false">% of fares</button><button data-set="am=avg" aria-pressed="false">£ per station</button></div></div>
+        <div class="bk-row between"><h2>Which areas lose the most trips</h2>
+          <div class="bk-seg" role="group" aria-label="Measure"><button data-set="am=lost" aria-pressed="true">A week</button><button data-set="am=rate" aria-pressed="false">% of trips</button><button data-set="am=avg" aria-pressed="false">Per station</button></div></div>
         <div class="bk-draw" data-draw="areabars" data-source="boroughs" style="min-height:380px"></div>
       </div>
       <div class="bk-card" id="area-detail">
-        <div class="bk-row between"><h2 data-draw="areaname" data-source="boroughs">—</h2><button class="bk-btn" id="area-on-map">Show on map</button></div>
-        <p><span data-draw="alost" data-source="boroughs" data-field="lost_gbp_week">—</span> a week, or <span data-draw="arate" data-source="boroughs" data-field="loss_rate">—</span> of fares. <span data-draw="acount" data-source="boroughs" data-field="stations">—</span> stations. Half of them lose less than <span data-draw="amed" data-source="boroughs" data-field="median_lost_per_station">—</span>.</p>
+        <div class="bk-row between"><h2 data-draw="areaname" data-source="boroughs">…</h2><button class="bk-btn" id="area-on-map">Show on map</button></div>
+        <p>About <span data-draw="alost" data-source="boroughs" data-field="lost">…</span> lost trips a week, or <span data-draw="arate" data-source="boroughs" data-field="loss_rate">…</span> of its trips. <span data-draw="acount" data-source="boroughs" data-field="stations">…</span> stations. Half of them lose fewer than <span data-draw="amed" data-source="boroughs" data-field="median_lost">…</span> a week.</p>
         <div class="bk-scroll">
           <table data-source="stations" data-row-key="station_id">
-            <thead><tr><th data-field="name">Station</th><th class="n" data-field="lost_gbp_week"><button data-set="sort=lost_gbp_week" aria-pressed="true">Lost a week</button></th><th class="n" data-field="empty_hours_day"><button data-set="sort=empty_hours_day" aria-pressed="false">Empty</button></th><th class="n" data-field="full_hours_day"><button data-set="sort=full_hours_day" aria-pressed="false">Full</button></th></tr></thead>
+            <thead><tr><th data-field="name">Station</th><th class="n" data-field="lost"><button data-set="sort=lost" aria-pressed="true">Trips lost a week</button></th><th class="n" data-field="empty_hours_day"><button data-set="sort=empty_hours_day" aria-pressed="false">Hours empty</button></th><th class="n" data-field="full_hours_day"><button data-set="sort=full_hours_day" aria-pressed="false">Hours full</button></th></tr></thead>
             <tbody data-draw="arearows"></tbody>
           </table>
         </div>
         <div><button class="bk-btn" id="more-area">Show more</button></div>
-        <p class="bk-muted">Empty and full are hours per day. Tap a heading to sort.</p>
+        <p class="bk-muted">Hours are per day. Choose a heading to sort.</p>
       </div>
     </div>
     <div class="bk-card" id="zones" data-embeddable>
-      <h2>The centre empties overnight, the rest of the city before lunch</h2>
-      <p class="bk-muted">Average share of the hour a station has no bikes, weekdays. Central is within 3.5 km of Charing Cross, inner within 6 km.</p>
+      <h2>When the centre and the rest of London lose trips</h2>
+      <p data-draw="zoneline" data-source="zones">…</p>
+      <p class="bk-muted">Trips lost per hour on an average weekday. Central is within 3.5 km of Charing Cross, inner within 6 km, outer beyond that.</p>
       <div class="bk-draw" data-draw="zones" data-source="zones" style="min-height:250px"></div>
     </div>
   </section>
@@ -153,40 +166,41 @@
       <button class="bk-btn" id="station-on-map">Show on map</button>
     </div>
     <div class="bk-head">
-      <h2 data-draw="sname" data-source="stations">—</h2>
-      <p data-draw="ssentence" data-source="stations">—</p>
+      <h2 data-draw="sname" data-source="stations">…</h2>
+      <p data-draw="ssentence" data-source="stations">…</p>
+      <p data-draw="sadvice" data-source="stations"></p>
     </div>
     <div class="bk-kpis">
-      <div><b data-draw="slost" data-source="stations" data-field="lost_gbp_week">—</b><span>lost a week, at most</span></div>
-      <div><b data-draw="slow" data-source="stations" data-field="lost_gbp_week_min">—</b><span>lost a week, at least</span></div>
-      <div><b data-draw="srev" data-source="stations" data-field="revenue_week">—</b><span>fares in a normal week</span></div>
-      <div><b data-draw="strips" data-source="stations" data-field="trips_week">—</b><span>trips in a normal week</span></div>
-      <div><b data-draw="sempty" data-source="stations" data-field="empty_hours_day">—</b><span>empty per day</span></div>
-      <div><b data-draw="sfull" data-source="stations" data-field="full_hours_day">—</b><span>full per day</span></div>
-      <div><b data-draw="sdocks" data-source="stations" data-field="docks">—</b><span>docks</span></div>
-      <div><b data-draw="sebike" data-source="stations" data-field="ebike_share">—</b><span>of trips on e-bikes</span></div>
+      <div><b data-draw="slost" data-source="stations" data-field="lost">…</b><span>trips lost a week</span></div>
+      <div><b data-draw="slow" data-source="stations" data-field="lost_low">…</b><span>if everyone walks up to 300 m</span></div>
+      <div><b data-draw="shigh" data-source="stations" data-field="lost_high">…</b><span>if everyone gives up</span></div>
+      <div><b data-draw="strips" data-source="stations" data-field="trips_week">…</b><span>trips in a normal week</span></div>
+      <div><b data-draw="sempty" data-source="stations" data-field="empty_hours_day">…</b><span>empty per day</span></div>
+      <div><b data-draw="sfull" data-source="stations" data-field="full_hours_day">…</b><span>full per day</span></div>
+      <div><b data-draw="sbrought" data-source="stations" data-field="brought_in">…</b><span>bikes brought by TfL’s vans a weekday</span></div>
+      <div><b data-draw="staken" data-source="stations" data-field="taken_away">…</b><span>bikes taken away by them</span></div>
     </div>
     <div class="bk-split">
       <div class="bk-card" id="station-hours" data-embeddable>
         <div class="bk-row between"><h2>Hour by hour</h2>
           <div class="bk-row">
             <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div>
-            <div class="bk-seg" role="group" aria-label="Measure"><button data-set="sm=lost" aria-pressed="true">Loss</button><button data-set="sm=trips" aria-pressed="false">Demand</button><button data-set="sm=empty" aria-pressed="false">Empty</button><button data-set="sm=full" aria-pressed="false">Full</button></div>
+            <div class="bk-seg" role="group" aria-label="Measure"><button data-set="sm=lost" aria-pressed="true">Lost</button><button data-set="sm=trips" aria-pressed="false">Trips</button><button data-set="sm=empty" aria-pressed="false">Empty</button><button data-set="sm=full" aria-pressed="false">Full</button></div>
           </div></div>
-        <p class="bk-muted" data-explain="lost">Money lost per hour on an average day. A loss needs both demand and an empty station.</p>
+        <p class="bk-muted" data-explain="lost">Trips lost per hour on an average day. A trip is lost when a customer finds the station empty and gives up. The further away the next bike is, the more of them do.</p>
         <p class="bk-muted" data-explain="trips" hidden>Trips that normally start here per hour, from TfL journeys one year earlier.</p>
         <p class="bk-muted" data-explain="empty" hidden>Share of the hour with no bikes to hire.</p>
         <p class="bk-muted" data-explain="full" hidden>Share of the hour with no free dock, so customers cannot return a bike.</p>
         <div class="bk-draw" data-draw="shours" data-source="profiles" style="min-height:220px"></div>
       </div>
       <div class="bk-card" id="nearby" data-embeddable>
-        <h2>Within a 300 m walk</h2>
-        <p class="bk-muted">Stations customers can walk to instead, and how much of the day they have no bikes.</p>
+        <h2>Within 300 m in a straight line</h2>
+        <p class="bk-muted">Stations customers can go to instead, and how much of the day they have no bikes.</p>
         <div class="bk-draw bk-near" data-draw="near" data-source="stations"></div>
       </div>
     </div>
     <div class="bk-card" id="station-days" data-embeddable>
-      <h2>Trips per day, 16 November to 15 December 2025</h2>
+      <h2>Trips per day one year earlier, 16 November to 15 December 2025</h2>
       <div class="bk-key"><span><i class="bk-ka"></i>Classic</span><span><i class="bk-kb"></i>E-bike</span></div>
       <div class="bk-draw" data-draw="days" data-source="days" style="min-height:200px"></div>
     </div>
@@ -195,46 +209,49 @@
   <section class="bk-tab" id="whatif" hidden>
     <div class="bk-split">
       <div class="bk-card" id="whatif-chart" data-embeddable>
-        <h2>What refilling the worst stations is worth</h2>
+        <h2>What if the worst stations never ran empty?</h2>
         <div class="bk-kpis">
-          <div><b data-draw="wbefore" data-source="whatif" data-field="before" data-row="0">—</b><span>lost a week today</span></div>
-          <div><b data-draw="wsaved" data-source="whatif" data-field="saved" data-row="0">—</b><span>won back a week</span></div>
-          <div><b data-draw="wyear" data-source="whatif" data-field="year" data-row="0">—</b><span>a year, if every week were like these</span></div>
+          <div><b data-draw="wbefore" data-source="whatif" data-field="before" data-row="0">…</b><span>trips lost a week now</span></div>
+          <div><b data-draw="wsaved" data-source="whatif" data-field="saved" data-row="0">…</b><span>trips won back a week</span></div>
+          <div><b data-draw="wgbp" data-source="whatif" data-field="gbp" data-row="0">…</b><span>what they are worth a week</span></div>
         </div>
         <div class="bk-draw" data-draw="curve" data-source="whatif stations" style="min-height:240px"></div>
       </div>
       <div class="bk-card" id="whatif-controls">
-        <h2>Assumptions</h2>
-        <div class="bk-ctl"><div class="bk-row between"><label for="giveup">Customers who give up at an empty station</label><b data-draw="wgive">—</b></div>
-          <input type="range" id="giveup" min="0" max="100" step="5" value="100">
-          <p class="bk-muted">The rest walk to another station within 300 m, if one has a bike.</p></div>
-        <div class="bk-ctl"><div class="bk-row between"><label for="refill">Stations kept refilled</label><b data-draw="wrefill">—</b></div>
+        <h2>Your assumptions</h2>
+        <div class="bk-ctl"><span id="customers-label">At an empty station, customers</span>
+          <div class="bk-seg" role="group" aria-labelledby="customers-label"><button data-set="who=lost_low" aria-pressed="false">walk 300 m</button><button data-set="who=lost" aria-pressed="true">in between</button><button data-set="who=lost_high" aria-pressed="false">give up</button></div>
+          <p class="bk-muted" data-draw="whotext">…</p></div>
+        <div class="bk-ctl"><div class="bk-row between"><label for="refill">Stations that never run empty</label><b data-draw="wrefill">…</b></div>
           <input type="range" id="refill" min="0" max="300" step="5" value="20">
-          <p class="bk-muted">The worst ones first. Assumes they never run empty again, which is the best case.</p></div>
-        <p data-draw="wsentence" data-source="whatif">—</p>
+          <p class="bk-muted">The worst ones first. This is the best case: nobody can keep a station filled all the time.</p></div>
+        <p data-draw="wsentence" data-source="whatif">…</p>
       </div>
     </div>
   </section>
-  </div>
+  </main>
 
   <footer class="bk-foot">
-    <p class="bk-muted">Built by Anton Bjerke as a student project, not affiliated with TfL or Santander. <a href="https://github.com/Antonbjerke/urban-mobility-intelligence">Code, method and data checks on GitHub</a>. Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019.</p>
+    <p class="bk-muted">Not affiliated with TfL or Santander.</p>
     <details class="bk-muted">
-      <summary>How the loss is calculated</summary>
-      <p>For every station and hour: the share of the hour with no bikes, times the trips that normally start there, times their price. Normal trips come from TfL’s journey files for 16 November to 15 December 2025.</p>
-      <p>Prices are TfL’s single-ride prices, £1.65 per started 30 minutes and £3.00 for an e-bike. Pass holders pay less per trip, so the true loss is lower. Trips already lost in 2025 are missing from the demand, which pulls the other way.</p>
-      <p>A station counts as full when it has no free dock, including broken ones. Full stations are not priced, because the customer has already paid.</p>
-      <p>The collection covers 97.9% of the period. Gaps are left out, not guessed.</p>
+      <summary>How the loss is calculated, and how sure it is</summary>
+      <p>For every station and hour: the share of the hour with no bikes, times the trips that normally start there, times the share of customers who give up. Normal trips come from TfL’s journey files for 16 November to 15 December 2025.</p>
+      <p>Who gives up? A study of bike hire in Paris found that every metre to a station makes 0.194% of the customers stay away (Kabra, Belavin and Girotra, Management Science, 2020). With the next bike 200 m away that is 39%, and from 515 m it is everyone. The study did not measure the walk on from an empty station, and one of its authors <a href="https://news.cornell.edu/node/317436">doubts that people go on</a>. So the high number may be closer to the truth. Distances are straight lines.</p>
+      <p>What is a trip worth? TfL earned £9.6 million on 9.0 million hires in 2025/26, about £1.07 per trip. A single ride costs £1.65, but about 80% of the hires are by members who have already paid. So £1.07 is an average: a member’s lost trip costs nothing that day, but members who often find empty stations may stop paying.</p>
+      <p>What pulls the other way: trips that were already lost in 2025 are missing from the demand, so the true number is probably higher. A broken bike in a dock looks like a bike.</p>
+      <p>A station counts as full when it has no free dock, including broken ones. Full stations are counted but not priced, because the trip is not lost: the customer has to ride on to another station.</p>
     </details>
     <details class="bk-muted" id="ask">
       <summary>Example questions for the AI assistant</summary>
-      <p>In the app, a language model turns a question into SQL and explains the result. These four were prepared in advance.</p>
+      <p>The code on GitHub includes an assistant that lets a language model turn a question into SQL. It has not been run with a live model yet. These four questions and answers were prepared by hand, with the same tables and safety checks.</p>
       <div class="bk-q" data-draw="questions" data-source="asked"></div>
       <div class="bk-scroll" data-draw="answer" data-source="asked" style="margin:10px 0"></div>
       <div data-draw="sql" data-source="asked"></div>
     </details>
+    <p class="bk-muted">Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019. Area borders: contains Ordnance Survey and Office of National Statistics data © Crown copyright and database right 2016, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.</p>
   </footer>
 </div>
+<noscript><p>This page needs JavaScript to draw the map and the charts. The results are also in the <a href="https://github.com/Antonbjerke/urban-mobility-intelligence">README on GitHub</a>.</p></noscript>
 <script src="d3.min.js"></script>
 <script src="dash.js"></script>
 <script src="page.js"></script>
