@@ -125,9 +125,10 @@ def run_once():
                 f" {skipped} skipped")
 
 
-while True:
-    try:
-        run_once()
-    except Exception as error:
-        log(f"CRASH  | {type(error).__name__}: {error} | not saved")
-    time.sleep(COLLECTION_INTERVAL_SECONDS)
+if __name__ == "__main__":
+    while True:
+        try:
+            run_once()
+        except Exception as error:
+            log(f"CRASH | {type(error).__name__}: {error} | run failed")
+        time.sleep(COLLECTION_INTERVAL_SECONDS)
