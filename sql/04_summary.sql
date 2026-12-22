@@ -203,7 +203,8 @@ WITH windows AS (   -- loss over three hours in a row, for every possible start 
         station_id, day_type, hour AS from_hour,
         SUM(lost_gbp_max)   OVER w AS lost_gbp,
         SUM(lost_trips_max) OVER w AS lost_trips,
-        AVG(empty_share)    OVER w AS empty_share
+        AVG(empty_share)    OVER w AS empty_share,
+        MAX(empty_share)    OVER w AS bad_days     -- roughly how many days it runs empty in this window
     FROM lost_hour
     WINDOW w AS (PARTITION BY station_id, day_type ORDER BY hour ROWS BETWEEN CURRENT ROW AND 2 FOLLOWING)
 ),
@@ -226,7 +227,9 @@ SELECT
     b.day_type, b.station_id, s.name, s.borough, s.zone, s.lat, s.lon,
     b.from_hour, b.from_hour + 3 AS to_hour,
     b.empty_share, b.lost_trips, b.lost_gbp,
-    LEAST(GREATEST(CEIL(b.lost_trips), 1), s.docks)::INTEGER AS bikes_to_bring,
+    -- lost_trips is an average over good and bad days. The station runs empty on some days only,
+    -- so on such a day it needs more: 6 lost trips on average and empty every third day = 18 bikes.
+    LEAST(GREATEST(CEIL(b.lost_trips / b.bad_days), 1), s.docks)::INTEGER AS bikes_to_bring,
     ds.name AS take_from, d.metres AS take_from_metres, d.full_share AS take_from_full_share
 FROM best b
 JOIN stations s USING (station_id)
