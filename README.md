@@ -312,12 +312,13 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Look at the interactive page
+### Look at the results
 
-The data files are already in the repository.
+The results are in the repository (`docs/data/` and `data/summary.duckdb`), so nothing has to be built first.
 
 ```bash
-python -m http.server -d docs        # then open http://localhost:8000
+streamlit run dashboard/app.py       # the dashboard
+python -m http.server -d docs        # the interactive page: open http://localhost:8000
 ```
 
 ### Try the pipeline with demo data
@@ -328,7 +329,7 @@ The collected snapshots are too large for the repository. The demo has real stat
 python src/download_trips.py
 python tools/make_demo_data.py
 python src/build_database.py --demo
-streamlit run dashboard/app.py
+streamlit run dashboard/app.py -- data/demo.duckdb
 ```
 
 ### Collect your own data
