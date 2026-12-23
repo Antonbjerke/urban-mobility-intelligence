@@ -76,9 +76,9 @@ def test_the_rule_that_was_decided_in_advance(nearest, around, stays):
 def smallest_effect(went_on, weeks=4):
     """went_on(station, day): how many of ten customers go on, although there are no signs. Four stations, 14 days."""
     db = duckdb.connect()
-    db.execute("CREATE TABLE moments (a INTEGER, day INTEGER, minutes INTEGER, metres INTEGER, around DOUBLE, far_away DOUBLE, customers DOUBLE)")
-    db.executemany("INSERT INTO moments VALUES (?, ?, 5, 200, ?, 0, 10)", [(a, day, went_on(a, day)) for a in range(4) for day in range(14)])
-    db.execute("INSERT INTO moments VALUES (9, 1, 5, 400, 9999, 0, 9999), (9, 1, -5, 200, 9999, 0, 9999)")       # too far away, not empty yet
+    db.execute("CREATE TABLE moments (a INTEGER, day INTEGER, minutes INTEGER, metres INTEGER, nearest DOUBLE, customers DOUBLE)")
+    db.executemany("INSERT INTO moments VALUES (?, ?, 5, 200, ?, 10)", [(a, day, went_on(a, day)) for a in range(4) for day in range(14)])
+    db.execute("INSERT INTO moments VALUES (9, 1, 5, 400, 9999, 9999), (9, 1, -5, 200, 9999, 9999)")       # too far away, not empty yet
     return check_giving_up.smallest_effect(db, 4, weeks)
 
 
@@ -99,3 +99,8 @@ def test_how_large_an_effect_must_be_to_be_seen():
     coin = {(a, day): 10 * chance.randint(0, 1) for a in range(4) for day in range(14)}
     assert smallest_effect(lambda a, day: coin[a, day]) == pytest.approx(2.8 * (0.5 / 56) ** 0.5, rel=0.15)
     assert smallest_effect(lambda a, day: coin[a, day], weeks=16) == pytest.approx(2.8 * (0.5 / 224) ** 0.5, rel=0.15)
+
+
+def test_customers_needed_in_an_app():
+    # From 40% to 60%: the standard deviation of one customer is 0.5, so 2 x 2.8 x 2.8 x 0.25 / 0.04 = 98 in each half.
+    assert check_giving_up.customers_needed(0.4, 0.2) == pytest.approx(98)
