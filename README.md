@@ -16,23 +16,23 @@ An end-to-end project on live data from Transport for London (TfL): a collector 
 
 **Empty stations cost about 4,100 trips a week. That is 1 in 38 trips, worth about £4,400.**
 
-Nobody can see what a customer does at an empty station, so this is a middle estimate. If everyone walks up to 300 metres to another bike it is 1,700 trips, and if everyone gives up it is 8,700.
+Nobody can see what a customer does at an empty station, so this is a middle estimate. If everyone walks up to 300 metres to another bike it is 1,700 trips, and if everyone gives up it is 8,700. My own measurement of [what customers do](#do-customers-go-on-to-the-next-station) points to about 5,000.
 
 What it means for the operations manager:
 
-1. **Point customers to the nearest bike.** For 57% of the lost trips there is one within 300 metres in a straight line. In the collected data about half of the customers [go on by themselves](#do-customers-go-on-to-the-next-station). A sign at the station is a cheap way to try to get more of them to do it.
-2. **Use the refill plan when a van has time to spare.** TfL's vans moved about 1,000 bikes on a weekday in 2025, judged from bikes that start from another station than they ended at. The loss is what remains after that. The plan adds stops to today's rounds. What is lost if a van skips one of its own stops is not in the data.
-3. **Do not buy more vans for this.** The best extra van wins back about 12 trips in a six-hour shift, or £2 an hour. A driver alone costs about £20 an hour. Even if every customer gives up at an empty station, it is only £3.
-4. **Test it on the street first.** Pick two similar groups of stations, too far apart to walk between. Refill one of them, swap every week, keep today's rounds unchanged, and count the trips. Time without bikes falls wherever a van unloads, so it proves nothing by itself.
+1. **Point customers to the nearest bike.** For 57% of the lost trips there is one within 300 metres in a straight line. Roughly 4 in 10 customers already go on by themselves. A sign at the station is a cheap way to try to get more of them to do it, first at Waterloo Station 3, Imperial College and River Street.
+2. **Use the refill plan when a van has time to spare.** TfL's vans moved about 1,000 bikes on a weekday in 2025, judged from bikes that start from another station than they ended at. The loss is what remains after that. The plan adds stops to today's rounds. Whether some of today's stops could be swapped for better ones is a question for the next version.
+3. **Do not buy more vans for this.** The best extra van wins back about 12 trips in a six-hour shift, or £2 an hour in fares. A driver alone costs about £20 an hour. Even if every customer gives up at an empty station, and the plan is made for that, it is about £5.
+4. **Test the refills on the street first.** Pick two similar groups of stations, too far apart to walk between. Refill one of them, swap every week, keep today's rounds unchanged, and count the trips. Time without bikes falls wherever a van unloads, so it proves nothing by itself.
 
 | What the data shows | What it means for operations |
 |---|---|
 | The 20 worst stations stand for only 12% of the loss. Half of it is spread over 146 stations | Fixing a short list of stations is not enough. Vans need a list by time of day |
 | 24% of the lost trips are on weekdays between 08:00 and 10:00 | Bikes have to be in place before 08:00 |
 | On weekdays, 31% of the lost trips before noon are in the centre, and 67% after 18:00 | Stations outside the centre need bikes for the way in, the centre for the way home |
-| Exhibition Road, Knightsbridge has 20 docks. It fills up on weekday mornings, and vans take bikes away (about 37 a day in 2025). At 14:00 it holds about 10 bikes, and between 19:00 and 20:00 it is empty 41% of the time. It loses 39 trips a week | Clear it in the morning, but leave it full from 14:00. Ten more bikes would be enough for about two thirds of the customers who meet an empty station later that day. This may be the cheapest fix of all |
+| Exhibition Road, Knightsbridge loses 39 trips a week. It fills up on weekday mornings, and vans take bikes away (about 37 a day in 2025). Between 19:00 and 20:00 it is empty 41% of the time | Bring ten bikes at about 17:00. That covers about half of the customers who meet an empty station later that day. Earlier does not help: at 14:00 there is not room for ten more |
 | Westminster loses the most trips (990 a week), Hammersmith and Fulham the largest share of its own trips (4.8%) | A ranking in trips and a ranking in percent point at different areas, so the page shows both |
-| Between 07:00 and 21:00 a station has a bike 94% of the time, but 1 in 18 customers comes to an empty one | Measure the service per customer. The average over stations looks better than what customers meet |
+| Waterloo Station 3 is empty 8% of the day, but 12% of its customers find it empty | Follow up on customers, not on hours. A busy station can look fine on the clock and still fail in the rush hour |
 | About 8,500 returns a week meet a full station | As common as meeting an empty one. The trip is not lost, but the customer has to ride on |
 
 These are estimates, not measured losses. See [how sure is this?](#how-sure-is-this)
@@ -60,9 +60,9 @@ lost trips = share of the hour the station was empty
 
 The last line is the hard one. A [study of bike hire in Paris](https://doi.org/10.1287/mnsc.2019.3407) found that every metre to a station makes 0.194% of the customers stay away. With the next bike 200 metres away that is 39%, and from 515 metres it is everyone. For every moment a station was empty, the SQL finds the nearest station that had a bike at that moment.
 
-The study did not measure the walk on from an empty station, and one of its authors [doubts that people go on](https://news.cornell.edu/node/317436). So I measured it in the collected data: about half of them do, see [below](#do-customers-go-on-to-the-next-station).
+The study did not measure the walk on from an empty station, and one of its authors [does not believe that people do it](https://news.cornell.edu/node/317436). He says that it is "very unlikely". So I measured it in the collected data, and roughly 4 in 10 do, see [below](#do-customers-go-on-to-the-next-station).
 
-**What a trip is worth.** TfL earned £9.6 million on 9.0 million hires in 2025/26 ([annual report](https://content.tfl.gov.uk/annual-report-2026.pdf), pages 141 and 14), about £1.07 per trip. A single ride costs £1.65, but [about 80% of the hires](https://content.tfl.gov.uk/travel-in-london-2025-active-travel-trends-acc.pdf) are by members who have already paid. So £1.07 is an average: a member's lost trip costs nothing that day, but members who often find empty stations may stop paying. The first version of this project used the single-ride price, which made the value twice as high. Comparing with TfL's accounts showed the mistake.
+**What a trip is worth.** TfL earned £9.6 million on 9.0 million hires in 2025/26 ([annual report](https://content.tfl.gov.uk/annual-report-2026.pdf), pages 141 and 14), about £1.07 per trip. A single ride costs £1.65, but [about 80% of the hires](https://content.tfl.gov.uk/travel-in-london-2025-active-travel-trends-acc.pdf) are by members who have already paid. So £1.07 is an average: a member's lost trip costs nothing that day, but members who often find empty stations may stop paying. The first version of this project used the prices for single rides, also on e-bikes, which made the value twice as high. Comparing with TfL's accounts showed the mistake.
 
 ---
 
@@ -71,34 +71,34 @@ The study did not measure the walk on from an empty station, and one of its auth
 | If this assumption changes | Lost trips a week |
 |---|---|
 | As published | 4,100 |
-| Customers go on as often as in our own data (48% instead of 55%) | 4,714 |
-| Customers give up less easily, the low end of the study (0.125% per metre) | 2,663 |
-| Customers give up more easily, the high end of the study (0.263% per metre) | 5,380 |
+| Customers go on as often as in our own data (43% instead of 55%) | 5,113 |
+| Customers give up less easily, the low end of the study (0.1247% per metre) | 2,663 |
+| Customers give up more easily, the high end of the study (0.2633% per metre) | 5,380 |
+| Other days from the same weeks (95% of 5,000 random draws) | 3,553 to 4,664 |
 | The first nine days are included | 4,150 |
 | The first weekend is left out as well | 4,119 |
 
 - **Demand is from one year earlier** (16 November to 15 December 2025), because TfL publishes journeys with several months of delay. There are about as many customers now: `src/check_giving_up.py` finds 99% of last year's in the collected data. Trips that were already lost in 2025 are missing, which makes the estimate too low.
 - **Docked bikes are assumed to work.** The API does not say whether a bike is broken.
-- **Six stations have no journeys from last year.** Their loss is shown as unknown, not as zero.
+- **Six stations have no journeys from last year.** Their loss is shown as unknown, not as zero, and they are not in the total.
 - **December is a quiet month.** The number says nothing about summer.
 - **Full stations are counted, not priced,** because the trip is not lost: the customer rides on to another station.
 - **The first nine days are left out.** They had gaps while the collector moved between servers, and a Tube strike on 26 and 27 November.
 
 ### Do customers go on to the next station?
 
-The middle estimate rests on a study from another city, so `src/check_giving_up.py` asks the collected data the same question. If customers go on, the stations around must start to lend out more bikes than normal when a station runs out. They do, and stations that are too far away to walk to do not:
+The middle estimate rests on a study from another city, so I asked the collected data the same question (`src/check_giving_up.py`). If customers go on, the stations around must start to lend out more bikes than normal when a station runs out. They do, and stations that are too far away to walk to do not:
 
-| Extra bikes lent out, in percent of the empty station's customers | The half hour before it is empty | The half hour after |
-|---|---|---|
-| The nearest station with a bike | 15% | 33% |
-| All stations within 515 metres | 38% | 67% |
-| As many stations 700 to 1,200 metres away | 9% | 9% |
+| Extra bikes lent out, in percent of the empty station's customers | Half hour before it is empty | Half hour after | All the time it is empty |
+|---|---|---|---|
+| The nearest station with a bike | 11% | 30% | 27% |
+| All stations within 515 metres | 25% | 56% | 48% |
+| As many stations 700 to 1,200 metres away | 11% | 2% | 5% |
+| **Customers who go on** (around minus far away) | 14% | 54% | **43%** |
 
-Why the stations around are busier already before is not settled. The whole area may be busy, or customers may avoid a station with only one or two bikes left.
+So customers do go on, roughly 4 in 10 (95% interval 33 to 52%). The middle estimate assumes 55%, so the true loss is probably higher than 4,100: with 43% it is about 5,000 trips a week (4,300 to 6,000). The distance also matters less than in Paris, so the total is safer than the order of the stations.
 
-Over all empty moments, with the busy area subtracted, **48% of the customers go on, against 55% with the Paris rate**. If only the nearest station counts it is 29%. The rule for what to do with the answer was [committed](https://github.com/Antonbjerke/urban-mobility-intelligence/commit/6a0bd5b) before the real data was measured: the Paris rate stays if it is between our two answers, or within 15 percentage points of one of them. So it stays. With our own 48% the loss would be about 4,700 trips a week, and with 29% about 6,300. The true number is more likely above the middle estimate than below it.
-
-The method has its own tests. On the demo data, which replays old journeys so that nobody can react to an empty station, it finds 0 to 2%. When 30% more customers are planted in the real data, it finds 24 to 30%. The first run found 35 to 38%, because a station near several empty ones was counted several times. That is fixed now, and the conclusion was the same before and after.
+[How it was measured, why the Paris rate is still used, and what I changed on the way](reference/customers.md)
 
 ### Does the refill plan hold on days it has not seen?
 
@@ -106,12 +106,12 @@ A plan always looks good on the days it was made from. `src/check_plan.py` there
 
 | Two vans, all of London, trips per day | Promised by the plans in the test | Won back on the hidden days |
 |---|---|---|
-| Weekday 05:00 to 11:00 | 38 | 18 |
+| Weekday 05:00 to 11:00 | 39 | 18 |
 | Weekday 11:00 to 17:00 | 18 | 5 |
 | Weekday 17:00 to 23:00 | 19 | 6 |
 | Weekend, any of the three shifts | 0 to 5 | nothing |
 
-So the page shows the tested number, not the promise. The test shows whether the bikes would have been in the right place. It cannot show whether the customers would have come: only a trial on the street can. Each shift is planned on its own, so the shifts cannot be added up.
+So the page shows the tested number, not the promise. One setting, at most 3 km between two stops, was chosen after looking at this test, so the result may be a little too good. In the other direction, a refill is only counted for three hours. The test shows whether the bikes would have been in the right place. It cannot show whether the customers would have come: only a trial on the street can. Each shift is planned on its own, so the shifts cannot be added up.
 
 ---
 
@@ -138,7 +138,7 @@ From the log on the server:
 2026-12-22 17:06 UTC | OK | age 0.8 min | 797 stations | 8780 bikes | 18 empty | 24 full | 0 skipped
 ```
 
-The collector is built to run unattended: network errors, API errors and unexpected exceptions are logged and the next run continues, so one failure never stops the collection. Between 26 November and 22 December it missed two snapshots out of more than 7,600: one when the network failed, and one when a heavy analysis used all the memory on the same small server. The analysis now runs on a copy of the data on another computer.
+The collector is built to run unattended: network errors, API errors and unexpected exceptions are logged and the next run continues, so one failure never stops the collection. Between 26 November and 22 December three snapshots out of more than 7,600 are missing. One was a network error, and one was a heavy analysis that used all the memory on the same small server. The analysis now runs on a copy of the data on another computer.
 
 ### Database (`src/build_database.py` and `sql/`)
 
@@ -184,12 +184,12 @@ A small Streamlit app for people who are not technical, and the home of the AI a
 
 **Not yet run with the live model.** It has been built and tested with a stand-in that returns fixed answers.
 
-It turns a question in plain English into SQL, runs it, and explains the result in one or two plain sentences. Nothing the model writes is trusted:
+It turns a question in plain English into SQL, runs it, and explains the result in one or two plain sentences. Two checks stand between the model and the user:
 
 - **The SQL is checked before it runs.** Only a single `SELECT` from five known tables is accepted, on a read-only connection with no access to files or the internet, limited memory, a row limit and a time limit.
-- **The sentence is checked against the result.** If it contains a number, station or area that is not in the result, it is thrown away and only the table is shown.
-- **It can still misread a question**, so the SQL can always be opened under the answer.
-- **It has an exam:** `src/check_assistant.py` asks 20 questions with known answers, including false claims and questions the data cannot answer.
+- **The sentence is checked against the result.** If it contains a number, station or area that is not in the result, or gives one station another station's number, it is thrown away and only the table is shown.
+
+It can still misread a question, so the table is always shown, and the SQL can be opened under it. There is an exam: `src/check_assistant.py` asks 20 questions with known answers, including false claims and questions the data cannot answer.
 
 ---
 
@@ -199,11 +199,11 @@ Working with live data surfaced several issues that shaped the design.
 
 ### 1. A frozen feed during TfL's platform migration
 
-On 16 November 2026 the pipeline reported that **all 792 stations were empty**, during London's morning rush hour. Instead of reporting that result, I investigated:
+On 16 November 2026, in a test run before the collector went live, the pipeline reported that **all 792 stations were empty**, during London's morning rush hour. Instead of reporting that result, I investigated:
 
 - Total bikes across London summed to **zero**, and stations showed 0 bikes *and* 0 free docks, which no open station does
-- The `modified` timestamps showed the data had not updated for about **73 hours**
-- TfL confirmed the cause: the scheme was [closed from the evening of 13 November to the evening of 17 November](https://www.ianvisits.co.uk/articles/tfl-cycle-hire-scheme-to-close-for-five-days-next-month-93412/) for a complete system upgrade
+- The `modified` timestamps showed the data had not updated for about **three days**
+- The cause was a planned closure: the scheme was [closed from the evening of 13 November to the evening of 17 November](https://www.ianvisits.co.uk/articles/tfl-cycle-hire-scheme-to-close-for-five-days-next-month-93412/) for a complete system upgrade
 
 **What I changed:** the pipeline now checks the HTTP status and data freshness before saving anything. If the newest update anywhere is more than 60 minutes old, nothing is saved. The analysis has a second guard: 0 bikes and 0 free docks counts as out of service, not as empty.
 
@@ -224,9 +224,9 @@ The simple definition misses **9 out of 10** stations where customers cannot ret
 
 ### 4. The number of stations changes
 
-The feed contained 792 stations before the migration, 784 on 17 November and 800 on 18 November 2026. The pipeline never assumes a fixed station count, and seven stations that closed for good during the period are left out of the results.
+The feed contained 792 stations before the migration, 784 on 17 November and 800 on 18 November 2026. The pipeline never assumes a fixed station count, and seven stations that were not in the last snapshot of the period are left out of the results. Two of them came back the day after.
 
-Other stations close for a while and come back. Aintree Street in Fulham was closed from 30 November to 16 December, and then stood empty for most of its first full day back. The shares were calculated on the hours when a station was open, so two weekdays made it number one in London. Now the time when a station is closed counts as time without loss, and `src/check_data.py` shows on how many days each of the top stations was empty.
+Other stations close for a while and come back. Aintree Street in Fulham was closed from 30 November to 16 December, and then stood empty from 07:35 to 17:40 on its first full day back. The shares were calculated on the hours when a station was open, so two weekdays made it number one in London. Now the time when a station is closed counts as time without loss, and `src/check_data.py` shows on how many days each of the top stations was empty.
 
 ### 5. Old numbers and old names in the journey files
 
@@ -250,7 +250,7 @@ Other stations close for a while and come back. Aintree Street in Fulham was clo
 | **UTC timestamps in file names** | Same time zone as the TfL API; files sort chronologically by name. The SQL converts to London time, which the journey files use. |
 | **Freshness threshold as a named constant** | `MAX_DATA_AGE_MINUTES` is set once at the top of the script and is easy to adjust. |
 | **Trips first, pounds second** | A lost trip is a lost trip. What it is worth depends on who pays, and most customers are members. |
-| **Three answers instead of one** | The page always shows what the number would be if every customer walked or gave up, so nobody mistakes an estimate for a measurement. |
+| **Three answers instead of one** | The page always shows what the number would be if every customer walked up to 300 metres or gave up, so nobody mistakes an estimate for a measurement. |
 
 ---
 
@@ -296,6 +296,7 @@ TfL BikePoint API
 - [x] Interactive page that works without installation
 - [x] AI assistant: ask questions in plain English, answered with SQL on the data (tested with a stand-in model)
 - [ ] Run the assistant's exam with the live model
+- [ ] Compare the plan's stops with the stops that TfL's vans make today: which ones could be swapped?
 - [ ] Forecast from live data: which stations will be empty in an hour?
 
 ---
@@ -362,7 +363,7 @@ The tests build a tiny database where every expected number can be worked out by
 
 ### Running the collector in the cloud
 
-The collector runs around the clock on a Google Cloud e2-micro, the smallest server there is (1 GB of memory). It runs as a systemd service: Linux starts it at boot and restarts it if it crashes. The service definition is in `deploy/collector.service` (change the user name and paths to match the server).
+The collector runs around the clock on a Google Cloud e2-micro, a very small server (1 GB of memory). It runs as a systemd service: Linux starts it at boot and restarts it if it crashes. The service definition is in `deploy/collector.service` (change the user name and paths to match the server).
 
 The database is built on the same small server with `python src/build_database.py --low-memory`, and copied to a computer with more memory for the tests of the plan and the estimate. `python src/export_summary.py` then copies the summary tables to a file of about 5 MB. That file is all the page and the dashboard need.
 
