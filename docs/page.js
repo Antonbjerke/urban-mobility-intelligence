@@ -9,6 +9,7 @@ const about = (v) => num(v >= 1000 ? Math.round(v / 100) * 100 : v >= 100 ? Math
 const say = (v) => (v < 100 ? few(v) : about(v));                                                // in a sentence: 3.1, 24, 720
 const plural = (n, word) => `${num(n)} ${word}${Math.round(n) === 1 ? '' : 's'}`;
 const pct = (v) => (v > 0 && v < 1 ? '<1%' : Math.round(v) + '%');   // v is 0 to 100
+const dayName = (day) => (day === 'weekend' ? 'weekend day' : 'weekday');
 const hh = (h) => String(((+h % 24) + 24) % 24).padStart(2, '0') + ':00';
 const C = dash.colors;
 const DEF = { day: 'weekday', show: 'lost', hour: '', area: '', station: '', part: 'all', am: 'lost', sm: 'lost', sort: 'lost', who: 'lost', refill: 20, round: '', shift: 'morning', nvans: 2, pv: 1, find: '', q: 0, nv: 10, na: 8 };
@@ -92,7 +93,8 @@ dash.onData(() => {
   document.querySelectorAll('[data-set]').forEach((b) => { const [k, v] = b.dataset.set.split('='); b.setAttribute('aria-pressed', String(String(p[k]) === v)); });
   document.querySelectorAll('[data-explain]').forEach((e) => { e.hidden = e.dataset.explain !== p.sm; });
   document.querySelectorAll('#refill').forEach((e) => { if (document.activeElement !== e) e.value = p.refill; });
-  const none = rows('plan') && !planVans().length; document.querySelectorAll('#plan-kpis, #plan > .bk-split').forEach((e) => { e.hidden = !!none; });
+  // no schedule when there is nothing to win
+  const sum = rows('plan') && rows('plan_sum'), none = sum && sum[0].won < 0.5; document.querySelectorAll('#plan-kpis, #plan > .bk-split').forEach((e) => { e.hidden = !!none; });
   const v = vanList(); document.querySelectorAll('#more-vans').forEach((b) => { b.hidden = !v || v.length <= p.nv; });
   const a = areaNow(); document.querySelectorAll('#more-area').forEach((b) => { b.hidden = !a || a.stations <= p.na; });
 });
@@ -102,10 +104,10 @@ function choose(id) {
   document.querySelectorAll('.bk-find').forEach((i) => { i.value = ''; });
   if (id === null) { dash.setParams({ find: '' }); return; }
   if (P().area && byId().get(String(id)).borough !== P().area) dash.setParams({ area: '' });
-  pick(id); zoomTo = String(id); dash.draw('mapdots');
+  pick(id); zoomTo = showTip = String(id); dash.draw('mapdots');
 }
 const plain = (t) => String(t).toLowerCase().replace(/[’'.]/g, '').replace(/\s+/g, ' ').trim();
-function hits() { const s = rows('stations'), f = plain(P().find); return !s || f.length < 2 ? [] : s.filter((r) => f.split(' ').every((w) => plain(r.name).includes(w))).slice(0, 6); }
+function hits() { const s = rows('stations'), f = plain(P().find); return !s || f.length < 2 ? [] : s.filter((r) => f.split(' ').every((w) => plain(r.name).includes(w))); }
 document.addEventListener('click', (e) => { if (P().find && !e.target.closest('.bk-search')) choose(null); });
 on('#refill', 'input', (e) => dash.setParams({ refill: +e.currentTarget.value }));
 on('[data-plan]', 'click', () => { stop(); const hr = P().hour; dash.setParams({ pv: 1, shift: hr === '' ? P().shift : +hr >= 17 ? 'evening' : +hr >= 11 ? 'midday' : 'morning' }); open('vans'); toTop(); });
@@ -144,10 +146,14 @@ function wait(el, ...ids) {
   if (ids.some((id) => dash.data(id).status === 'error')) { el.replaceChildren(make('p', 'bk-muted', 'This part could not be loaded.')); return true; }
   return ids.some((id) => dash.data(id).status !== 'ok') ? (el.replaceChildren(), true) : false;
 }
+// A tap leaves the text on the screen until the next tap somewhere else. A mouse takes it away when it leaves.
+let openTip = null;
+document.addEventListener('pointerdown', (e) => { if (openTip && !openTip.parentNode?.contains(e.target)) openTip.hidden = true; });
+const leave = (hide) => (e) => { if (e.pointerType !== 'touch') hide(); };
 function tooltip(el) {
   const t = make('div', 'bk-tip'); t.hidden = true; el.append(t);
   return {
-    show(x, y, title, lines) { t.replaceChildren(make('b', '', title), ...lines.map((l) => make('div', '', l))); t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight; t.style.left = Math.max(0, Math.min(el.clientWidth - w, x - w / 2)) + 'px'; t.style.top = (y - h - 12 < 0 ? y + 16 : y - h - 12) + 'px'; },
+    show(x, y, title, lines) { if (openTip && openTip !== t) openTip.hidden = true; openTip = t; t.replaceChildren(make('b', '', title), ...lines.map((l) => make('div', '', l))); t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight; t.style.left = Math.max(0, Math.min(el.clientWidth - w, x - w / 2)) + 'px'; t.style.top = (y - h - 12 < 0 ? y + 16 : y - h - 12) + 'px'; },
     hide() { t.hidden = true; },
   };
 }
@@ -163,17 +169,21 @@ dash.draw('areapick', (sel) => {
   const b = rows('boroughs'); sel.replaceChildren(new Option('All areas', ''), ...(b ? [...b].sort((x, y) => d3.ascending(x.borough, y.borough)).map((x) => new Option(x.borough)) : []));
   sel.value = P().area; sel.onchange = () => { zoomTo = 'area'; dash.setParams({ area: sel.value, station: '' }); };
 });
-dash.draw('hits', (el) => { const list = hits(); el.replaceChildren(...(list.length || plain(P().find).length < 2 ? list.map((s) => button('', s.name, () => choose(s.station_id))) : [make('p', 'bk-muted', 'No station found.')])); });
+dash.draw('hits', (el) => {
+  const all = hits(), list = all.slice(0, 6).map((s) => button('', s.name, () => choose(s.station_id)));
+  if (all.length > 6) list.push(make('p', 'bk-muted', `${all.length - 6} more. Keep typing.`)); else if (!all.length && plain(P().find).length > 1) list.push(make('p', 'bk-muted', 'No station found.'));
+  el.replaceChildren(...list);
+});
 
 // ---------- map
-let zoomTo = null, view = d3.zoomIdentity;
+let zoomTo = null, showTip = null, view = d3.zoomIdentity;
 const LABEL = { lost: 'lost', empty: 'empty', full: 'full' };
 function dotValue(prof, show, hour) { if (!prof) return 0; const a = prof[show]; return hour === '' ? (show === 'lost' ? d3.sum(a) : d3.mean(a)) : a[+hour]; }
 dash.draw('mapline', (el) => {
   const r = rows('by_hour'), p = P(); if (!r) { el.textContent = '…'; return; }
   const key = p.day + '-' + (p.hour === '' ? 'all' : p.hour), d = r.find((x) => x.key === key), w = 'key=' + key;
-  const when = p.hour === '' ? `On an average ${p.day}` : `Between ${hh(p.hour)} and ${hh(+p.hour + 1)}`, where = p.area ? ` in ${p.area}` : '';
-  if (p.show === 'lost') el.replaceChildren(`${when}, empty stations${where} cost about `, mark(say(d.lost), 'by_hour', 'lost', w), ` trips${p.hour === '' ? ' a day' : ''}.`);
+  const when = p.hour === '' ? `On an average ${dayName(p.day)}` : `Between ${hh(p.hour)} and ${hh(+p.hour + 1)}`, where = p.area ? ` in ${p.area}` : '';
+  if (p.show === 'lost') el.replaceChildren(`${when}, empty stations${where} cost about `, mark(say(d.lost), 'by_hour', 'lost', w), ' trips.');
   else el.replaceChildren(`${when}, `, mark(one(d[p.show + '_pct']) + '%', 'by_hour', p.show + '_pct', w), ` of stations${where} are ${p.show}${p.hour === '' ? ' at any moment' : ''}.`);
 });
 dash.draw('mapdots', {
@@ -207,7 +217,7 @@ dash.draw('mapdots', {
     }
     const list = m.shown = st.filter((s) => !p.area || s.borough === p.area), val = (s) => dotValue(prof.get(s.station_id + '|' + p.day), p.show, p.hour);
     const look = dotLook(p, m.w), r = (s) => look.radius(val(s));
-    m.lines_for = (s) => { const v = val(s), t = p.hour === '' ? 'on an average ' + p.day : `${hh(p.hour)} to ${hh(+p.hour + 1)}`; return [s.trips_week === 0 && p.show === 'lost' ? 'No journeys last year, so the loss is unknown' : p.show === 'lost' ? `Loses about ${few(v)} trips` : `${p.show === 'empty' ? 'Empty' : 'Full'} ${pct(v)} of the time`, t]; };
+    m.lines_for = (s) => { const v = val(s), t = p.hour === '' ? 'on an average ' + dayName(p.day) : `${hh(p.hour)} to ${hh(+p.hour + 1)}`; return [s.trips_week === 0 && p.show === 'lost' ? 'No journeys last year, so the loss is unknown' : p.show === 'lost' ? `Loses about ${few(v)} trips` : `${p.show === 'empty' ? 'Empty' : 'Full'} ${pct(v)} of the time`, t]; };
     const dots = m.dots.selectAll('circle').data([...list].sort((a, b) => val(b) - val(a)), (s) => s.station_id).join('circle').attr('cx', (s) => m.xy.get(s.station_id)[0]).attr('cy', (s) => m.xy.get(s.station_id)[1]).style('fill', (s) => look.fill(val(s))).style('fill-opacity', look.opacity).style('stroke', look.outline || 'none').style('stroke-width', 0.75).attr('vector-effect', 'non-scaling-stroke').order();
     const sel = current();
     m.names.selectAll('text').data(rows('borders').filter((b) => b.label)).join('text').attr('text-anchor', 'middle').text((b) => b.label).attr('x', (b) => m.proj([b.lx, b.ly])[0]).attr('y', (b) => m.proj([b.lx, b.ly])[1]).style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('fill', 'var(--color-fg)');
@@ -217,17 +227,21 @@ dash.draw('mapdots', {
       const at = m.shown.includes(sel) ? m.xy.get(sel.station_id) : null; m.ring.attr('visibility', at ? 'visible' : 'hidden'); if (at) m.ring.attr('cx', at[0]).attr('cy', at[1]).attr('r', Math.max(r(sel), 4.5) / k + 2 / view.k);
       const placed = []; m.names.selectAll('text').style('font-size', (m.w < 560 ? 11 : 13) / view.k + 'px').style('stroke-width', 3 / view.k).each(function () { this.removeAttribute('visibility'); const x = +this.getAttribute('x') * view.k, y = +this.getAttribute('y') * view.k, len = this.getComputedTextLength() * view.k, q = [x - len / 2 - 4, y - 13, x + len / 2 + 4, y + 5]; if (placed.some((z) => q[0] < z[2] && q[2] > z[0] && q[1] < z[3] && q[3] > z[1])) this.setAttribute('visibility', 'hidden'); else placed.push(q); });
     };
-    m.size(); m.tip.hide(); if (m.tapped) { const t = m.tapped; m.tapped = null; const [a, b] = view.apply(m.xy.get(t.station_id)); m.tip.show(a, b, t.name, m.lines_for(t)); }
+    m.size();
+    // The text of a tapped or searched station stays until something else is chosen.
+    const now = [p.day, p.show, p.hour, p.area, p.station].join(), asked = m.tapped || (showTip && byId().get(showTip)); m.tapped = null;
+    if (asked) m.tipFor = [asked, now]; else if (m.tipFor && m.tipFor[1] !== now) m.tipFor = null;
     if (zoomTo && zoomTo !== 'area' && m.xy.has(+zoomTo)) { const [x, y] = m.xy.get(+zoomTo), k = 5; m.zoom.transform(m.svg, d3.zoomIdentity.translate(m.w / 2 - x * k, m.h / 2 - y * k).scale(k)); }
     if (p.area !== (m.area ?? '') || zoomTo === 'area') {
       if (!p.area) { if (!zoomTo || zoomTo === 'area') m.zoom.transform(m.svg, d3.zoomIdentity); }
       else if (zoomTo === 'area' || zoomTo === null) { const xs = list.map((s) => m.xy.get(s.station_id)), [x0, x1] = d3.extent(xs, (d) => d[0]), [y0, y1] = d3.extent(xs, (d) => d[1]), k = Math.min(8, 0.86 / Math.max((x1 - x0) / m.w, (y1 - y0) / m.h, 0.05)); m.zoom.transform(m.svg, d3.zoomIdentity.translate(m.w / 2 - k * (x0 + x1) / 2, m.h / 2 - k * (y0 + y1) / 2).scale(Math.max(1, k))); }
       m.area = p.area;
     }
-    zoomTo = null;
+    if (m.tipFor) { const s = m.tipFor[0]; m.tip.show(...view.apply(m.xy.get(s.station_id)), s.name, m.lines_for(s)); } else m.tip.hide();
+    zoomTo = showTip = null;
   },
 });
-// Size and colour of the circles. The legend under the map is drawn with the same rules.
+// Size and colour of the circles. The key above the map is drawn with the same rules.
 function dotLook(p, width) {
   const base = width / 100, whole = p.hour === '', color = p.show === 'full' ? C[1] : C[0];
   if (p.show === 'lost') { const top = whole ? TOP_DAY : TOP_HOUR; return { fill: () => color, radius: (v) => Math.max(1.1, Math.sqrt(Math.min(1, v / top)) * base * 2.7), opacity: 0.6, samples: whole ? [1, 4, 8] : [0.5, 1, 2], words: (v) => (v === 1 ? '1 trip' : v) }; }
@@ -243,32 +257,33 @@ dash.draw('legend', (el) => {
     svg.append('circle').attr('cx', d / 2).attr('cy', d / 2).attr('r', r).style('fill', fill).style('fill-opacity', opacity).style('stroke', line || 'none').style('stroke-width', width); box.append(make('span', '', String(words))); return box;
   };
   const what = p.show === 'lost' ? `Each circle is a station. The bigger, the more trips lost ${p.hour === '' ? 'a day' : 'in this hour'}:` : `Each circle is a station. The stronger the colour, the more of the ${p.hour === '' ? 'day' : 'hour'} it is ${p.show}:`;
-  el.replaceChildren(make('span', '', what), ...look.samples.map((v) => item(look.radius(v), look.fill(v), look.opacity, look.outline, look.words(v))), item(6, 'none', 0, 'var(--color-fg)', 'the chosen station (at first, the worst)', 2.5));
+  el.replaceChildren(make('span', '', what), ...look.samples.map((v) => item(look.radius(v), look.fill(v), look.opacity, look.outline, look.words(v))), item(6, 'none', 0, 'var(--color-fg)', 'the station you have chosen', 2.5));
 });
+text('now', () => (P().hour === '' ? '' : `${hh(P().hour)} to ${hh(+P().hour + 1)}`));
 text('clocktitle', () => { const p = P(); return `${{ lost: 'Trips lost', empty: 'Share of stations that are empty', full: 'Share of stations that are full' }[p.show]} per hour, ${p.area || 'all of London'}. Choose a bar to see that hour on the map.`; });
 dash.draw('clock', (el) => {
   if (wait(el, 'by_hour')) return;
-  const p = P(), f = p.show === 'lost' ? 'lost' : p.show + '_pct', data = rows('by_hour').filter((d) => d.day_type === p.day && d.hour !== null);
-  el.replaceChildren(); const fmt = (v) => (p.show === 'lost' ? few(v) + (p.hour === '' ? ' trips lost' : ' lost') : one(v) + '%');
-  bars(el, data.map((d) => ({ hour: d.hour, v: d[f] })), { h: 118, fmt, color: p.show === 'full' ? C[1] : C[0], label: 'Bars per hour. Choose an hour to show it on the map.', picked: p.hour === '' ? null : +p.hour, click: (h) => { stop(); dash.setParams({ hour: String(P().hour) === String(h) ? '' : String(h) }); }, tip: (d) => [p.show === 'lost' ? `About ${few(d.v)} trips lost` : `${fmt(d.v)} of stations ${p.show}`] });
+  const p = P(), f = p.show === 'lost' ? 'lost' : p.show + '_pct', hours = rows('by_hour').filter((d) => d.hour !== null), data = hours.filter((d) => d.day_type === p.day);
+  el.replaceChildren(); const fmt = (v) => (p.hour === '' ? '' : hh(p.hour) + ', ') + (p.show === 'lost' ? few(v) + ' trips lost' : one(v) + '%');
+  bars(el, data.map((d) => ({ hour: d.hour, v: d[f] })), { h: 118, top: d3.max(hours, (d) => d[f]), long: true, fmt, color: p.show === 'full' ? C[1] : C[0], label: 'Bars per hour. Choose an hour to show it on the map.', picked: p.hour === '' ? null : +p.hour, click: (h) => { stop(); dash.setParams({ hour: String(P().hour) === String(h) ? '' : String(h) }); }, tip: (d) => [p.show === 'lost' ? `About ${few(d.v)} trips lost` : `${fmt(d.v)} of stations ${p.show}`] });
 });
 function bars(el, data, o) {
-  const w = el.clientWidth, h = o.h, b = 20, t = 18, x = d3.scaleBand(d3.range(24), [0, w]).paddingInner(0.18), y = d3.scaleLinear([0, d3.max(data, (d) => d.v) || 1], [h - b, t]);
-  const svg = svgIn(el, w, h, o.label), tip = tooltip(el), top = d3.greatest(data, (d) => d.v);
+  const w = el.clientWidth, h = o.h, b = 20, t = 18, x = d3.scaleBand(d3.range(24), [0, w]).paddingInner(0.18), y = d3.scaleLinear([0, o.top || d3.max(data, (d) => d.v) || 1], [h - b, t]);      // o.top: the same scale on weekdays and weekends
+  const svg = svgIn(el, w, h, o.label), tip = tooltip(el), top = d3.greatest(data, (d) => d.v), edge = o.long ? 5 : 2;
   const g = svg.append('g').selectAll('g').data(data).join('g');
   g.append('rect').attr('x', (d) => x(d.hour) - 1).attr('width', x.step()).attr('y', 0).attr('height', h).style('fill', 'transparent');
   g.append('rect').attr('x', (d) => x(d.hour)).attr('width', x.bandwidth()).attr('y', (d) => y(d.v)).attr('height', (d) => Math.max(d.v > 0 ? 1 : 0, y(0) - y(d.v))).attr('rx', 2).style('fill', o.color).style('fill-opacity', (d) => (o.picked === null || o.picked === undefined || o.picked === d.hour ? 1 : 0.35));
   svg.append('line').attr('x2', w).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--chart-axis)');
   const show = o.picked === null || o.picked === undefined ? top : data[o.picked];
-  if (show && show.v > 0) svg.append('text').attr('x', x(show.hour) + x.bandwidth() / 2).attr('y', y(show.v) - 5).attr('text-anchor', show.hour > 21 ? 'end' : show.hour < 2 ? 'start' : 'middle').style('fill', 'var(--color-fg)').style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', 3).text(o.fmt(show.v));
+  if (show && show.v > 0) svg.append('text').attr('x', x(show.hour) + x.bandwidth() / 2).attr('y', y(show.v) - 5).attr('text-anchor', show.hour > 23 - edge ? 'end' : show.hour < edge ? 'start' : 'middle').style('fill', 'var(--color-fg)').style('paint-order', 'stroke').style('stroke', 'var(--color-panel)').style('stroke-width', 3).text(o.fmt(show.v));
   svg.append('g').selectAll('text').data([0, 6, 12, 18, 23]).join('text').attr('x', (d) => (d === 0 ? 0 : d === 23 ? w : x(d) + x.bandwidth() / 2)).attr('y', h - 4).attr('text-anchor', (d) => (d === 0 ? 'start' : d === 23 ? 'end' : 'middle')).text(hh);
-  g.on('pointermove pointerenter', (e, d) => tip.show(x(d.hour) + x.bandwidth() / 2, Math.max(y(d.v), 40), `${hh(d.hour)} to ${hh(d.hour + 1)}`, o.tip(d))).on('pointerleave', () => tip.hide());
+  g.on('pointermove pointerenter', (e, d) => tip.show(x(d.hour) + x.bandwidth() / 2, Math.max(y(d.v), 40), `${hh(d.hour)} to ${hh(d.hour + 1)}`, o.tip(d))).on('pointerleave', leave(() => tip.hide()));
   if (o.click) svg.attr('role', 'group'); if (o.click) g.style('cursor', 'pointer').attr('role', 'button').attr('tabindex', 0).attr('aria-label', (d) => `${hh(d.hour)}, ${o.tip(d)[0]}`).on('click', (e, d) => o.click(d.hour)).on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o.click(d.hour); } });
 }
 dash.draw('card', (el) => {
   if (wait(el, 'stations', 'profiles')) return;
   const s = current(), p = P(), w = 'station_id=' + s.station_id, box = make('div', 'bk-head'); box.style.gap = '12px';
-  const head = make('div'); head.append(make('h2', '', s.name), make('span', 'bk-sub', `${s.borough}, ${s.docks} docks. Number ${s.loss_rank} of ${rows('stations').length} by loss.`));
+  const head = make('div'); head.append(make('h2', '', s.name), make('span', 'bk-sub', `${s.borough}, ${s.docks} docks. ${s.trips_week === 0 ? 'No journeys last year, so the loss is unknown.' : `Number ${s.loss_rank} of ${rows('stations').length} by loss.`}`));
   const k = make('div', 'bk-kpis'); const cell = (v, field, words) => { const d = make('div'), b = make('b'); b.append(mark(v, 'stations', field, w)); d.append(b, make('span', '', words)); return d; };
   k.append(cell(s.trips_week === 0 ? 'Unknown' : few(s.lost), 'lost', 'trips lost a week'), cell(one(s.empty_hours_day) + ' h', 'empty_hours_day', 'empty per day'), cell(one(s.full_hours_day) + ' h', 'full_hours_day', 'full per day'));
   const chart = make('div', 'bk-draw'); box.append(head, k, make('span', 'bk-muted', `Trips lost per hour, ${p.day}s`), chart, button('bk-btn', 'Everything about this station', () => goStation(s.station_id)));
@@ -303,8 +318,8 @@ function planVan() { const v = planVans(); return v.find(([n]) => n === +P().pv)
 function planText() { const p = P(); return [`${p.day === 'weekday' ? 'Weekday' : 'Weekend'} ${SHIFT[p.shift]}${p.area ? ', ' + p.area : ''}`].concat(...planVans().map(([n, stops]) => ['', 'Van ' + n, ...stops.map((s) => `${clock(s.minute)}  ${s.name}: ${s.action === 'leave' ? 'drop off' : 'pick up'} ${plural(s.bikes, 'bike')}`)])).join('\n'); }
 dash.draw('planline', (el) => {
   const r = rows('plan_sum'), p = P(); if (!r) { el.textContent = '…'; return; } const s = r[0], where = p.area ? ` in ${p.area}` : '';
-  if (!s.vans) { el.textContent = `No stop wins back a whole trip${where} on the ${p.day} ${SHIFT[p.shift]}. Try another shift or all areas.`; return; }
-  if (s.won < 0.5) { el.textContent = `On the ${p.day} ${SHIFT[p.shift]}, extra stops${where} win back nothing. Leave the vans where they are.`; return; }
+  if (!s.vans) { el.textContent = p.area ? `With bikes from ${p.area} only, no stop wins back a whole trip on the ${p.day} ${SHIFT[p.shift]}. Choose all areas to bring bikes from outside.` : `No stop wins back a whole trip on the ${p.day} ${SHIFT[p.shift]}. Try another shift.`; return; }
+  if (s.won < 0.5) { el.textContent = `On the ${p.day} ${SHIFT[p.shift]}, extra stops${where} win back almost nothing. Leave the vans where they are.`; return; }
   const m = mark(few(s.won), 'plan_sum', 'won', ''); delete m.dataset.where; m.dataset.row = '0';
   const all = (rows('by_hour') || []).find((d) => d.key === p.day + '-all');
   el.replaceChildren(`On the ${p.day} ${SHIFT[p.shift]}, ${plural(s.vans, 'van')}${where} win${s.vans === 1 ? 's' : ''} back about `, m, `${all ? ` of the ${say(all.lost)}` : ''} trips lost a day.${s.vans < +p.nvans ? ' More vans would add nothing.' : ''}`);
@@ -312,13 +327,13 @@ dash.draw('planline', (el) => {
 text('plantest', () => {
   const s = rows('plan_sum')[0]; if (!s.vans) return '';
   const stops = `The stops of ${s.vans === 1 ? 'the van' : 'all vans'} add up to ${few(s.stops_add_up_to)} trips`;
-  if (s.won < 0.5) return `${stops}, but only on the days the plan was made from. Tested on other days, they lost at least as many trips as they won back.`;
+  if (s.won < 0.5) return `${stops} on the days the plan was made from. Tested on other days, almost nothing was left.`;
   const pays = s.per_hour >= DRIVER ? 'That is more than a driver costs.' : 'That does not pay for an extra van. Use the route only when a van has time to spare.';
   const fewer = s.vans > 1 && s.last_van < 0.5 ? ` Van ${s.vans} ${s.last_van < 0 ? 'takes more than it gives' : 'adds almost nothing'}, so ${plural(s.vans - 1, 'van')} would be better.` : '';
   const why = s.won < 0.9 * s.stops_add_up_to ? ` ${stops}. Tested on other days it was ${few(s.won)}: sometimes the bikes were not there, sometimes they were needed where they came from.` : '';
   return pays + fewer + why;
 });
-text('pwon', () => few(rows('plan_sum')[0].won)); text('phour', () => gbp(rows('plan_sum')[0].per_hour)); text('pbikes', () => num(rows('plan_sum')[0].bikes)); text('pkm', () => num(rows('plan_sum')[0].km));
+text('pwon', () => few(rows('plan_sum')[0].won)); text('phour', () => { const v = rows('plan_sum')[0].per_hour; return v < 1 ? 'under £1' : gbp(v); }); text('pbikes', () => num(rows('plan_sum')[0].bikes)); text('pkm', () => num(rows('plan_sum')[0].km));
 dash.draw('vanpick', (el) => { const now = planVan()[0]; el.replaceChildren(...planVans().map(([n, stops]) => { const b = button('', `Van ${n}`, () => dash.setParams({ pv: n })); b.setAttribute('aria-pressed', String(n === now)); return b; })); });
 const waited = (s, last) => (last ? s.minute - last.minute - 3 - last.bikes / 2 - s.km * 4 : 0);      // 3 minutes per stop, 30 seconds per bike, 4 minutes per km
 dash.draw('planrows', (el) => {
@@ -339,7 +354,7 @@ dash.draw('route', (el) => {
   all.filter(([n]) => n !== now).forEach(([, s]) => g.append('path').attr('d', line(s)).style('fill', 'none').style('stroke', 'var(--chart-axis)').style('stroke-width', 1.5));
   g.append('path').attr('d', line(stops)).style('fill', 'none').style('stroke', C[0]).style('stroke-width', 2).style('stroke-linejoin', 'round').style('stroke-opacity', 0.55);
   const tip = tooltip(el), dot = g.append('g').selectAll('g').data([...stops].reverse()).join('g').attr('transform', (s) => `translate(${proj(at(s))})`).style('cursor', 'pointer')
-    .on('pointerenter pointerdown', (e, s) => { const [x, y] = proj(at(s)); tip.show(x, y - 6, `${clock(s.minute)}  ${s.name}`, [`${s.action === 'leave' ? 'Drop off' : 'Pick up'} ${s.bikes} bikes`, `${s.on_board} in the van after`]); }).on('pointerleave', () => tip.hide());
+    .on('pointerenter pointerdown', (e, s) => { const [x, y] = proj(at(s)); tip.show(x, y - 6, `${clock(s.minute)}  ${s.name}`, [`${s.action === 'leave' ? 'Drop off' : 'Pick up'} ${s.bikes} bikes`, `${s.on_board} in the van after`]); }).on('pointerleave', leave(() => tip.hide()));
   dot.append('circle').attr('r', 10).style('fill', (s) => (s.action === 'leave' ? '#2166bf' : 'var(--color-panel)')).style('stroke', (s) => (s.action === 'leave' ? 'var(--color-panel)' : 'var(--color-fg)')).style('stroke-width', (s) => (s.action === 'leave' ? 1.5 : 2));
   dot.append('text').attr('text-anchor', 'middle').attr('y', 4).style('font-size', '11px').style('font-weight', 600).style('fill', (s) => (s.action === 'leave' ? '#fff' : 'var(--color-fg)')).text((s) => s.stop);
 });
@@ -351,14 +366,14 @@ dash.draw('areabars', (el) => {
   const w = el.clientWidth, rh = 36, h = b.length * rh, x = d3.scaleLinear([0, d3.max(b, (d) => d[f])], [0, w - 64]), svg = svgIn(el, w, h, 'Areas ranked. Choose one to see its stations.').attr('role', 'group'), tip = tooltip(el);
   const g = svg.selectAll('g').data(b).join('g').attr('transform', (d, i) => `translate(0,${i * rh})`).style('cursor', 'pointer').attr('role', 'button').attr('tabindex', 0).attr('aria-label', (d) => `${d.borough}, ${fmt(d[f])}`)
     .on('click', (e, d) => dash.setParams({ area: d.borough, na: 8 })).on('keydown', (e, d) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dash.setParams({ area: d.borough, na: 8 }); } })
-    .on('pointermove', (e, d) => tip.show(d3.pointer(e, el)[0], b.indexOf(d) * rh + 4, d.borough, [`${num(d.lost)} of ${num(d.trips_week)} trips a week`, `${one(d.loss_rate * 100)}% of trips, ${d.stations} stations`, `Worst: ${d.worst_station}`])).on('pointerleave', () => tip.hide());
+    .on('pointermove', (e, d) => tip.show(d3.pointer(e, el)[0], b.indexOf(d) * rh + 4, d.borough, [`${num(d.lost)} of ${num(d.trips_week)} trips a week`, `${one(d.loss_rate * 100)}% of trips, ${d.stations} stations`, `Worst: ${d.worst_station}`])).on('pointerleave', leave(() => tip.hide()));
   g.append('rect').attr('width', w).attr('height', rh).style('fill', 'transparent');
   g.append('text').attr('y', 13).text((d) => d.borough).style('fill', (d) => (d === now ? 'var(--color-fg)' : null)).style('font-weight', (d) => (d === now ? 600 : null));
   g.append('rect').attr('y', 19).attr('height', 9).attr('rx', 3).attr('width', (d) => Math.max(2, x(d[f]))).style('fill', C[0]).style('fill-opacity', (d) => (d === now ? 1 : 0.45));
   g.append('text').attr('y', 28).attr('x', (d) => x(d[f]) + 8).text((d) => fmt(d[f])).style('fill', 'var(--color-fg)');
 });
 const inArea = () => 'borough=' + encodeURIComponent(areaNow().borough);
-text('areaname', () => areaNow().borough); text('alost', () => num(areaNow().lost), inArea); text('arate', () => one(areaNow().loss_rate * 100) + '%', inArea); text('acount', () => num(areaNow().stations), inArea); text('amed', () => one(areaNow().median_lost), inArea);
+text('areaname', () => areaNow().borough); text('alost', () => say(areaNow().lost), inArea); text('arate', () => one(areaNow().loss_rate * 100) + '%', inArea); text('acount', () => num(areaNow().stations), inArea); text('amed', () => one(areaNow().median_lost), inArea);
 dash.draw('arearows', (el) => {
   const s = rows('stations'), a = areaNow(), p = P(); if (!s || !a) { el.replaceChildren(); return; }
   el.replaceChildren(...s.filter((r) => r.borough === a.borough).sort((x, y) => y[p.sort] - x[p.sort]).slice(0, p.na).map((r) => { const tr = document.createElement('tr'); tr.dataset.key = r.station_id; const n = make('td'); n.append(button('bk-link', r.name, () => goStation(r.station_id))); tr.append(n, make('td', 'n', r.trips_week === 0 ? 'unknown' : few(r.lost)), make('td', 'n', one(r.empty_hours_day)), make('td', 'n', one(r.full_hours_day))); return tr; }));
@@ -378,7 +393,7 @@ dash.draw('zones', (el) => {
   const ends = names.map((n, i) => ({ n, i, y: y(at(n, 23)) })).sort((a, b) => a.y - b.y); ends.forEach((e, i) => { if (i && e.y - ends[i - 1].y < 15) e.y = ends[i - 1].y + 15; });
   ends.forEach((e) => { svg.append('circle').attr('cx', w - m.r + 7).attr('cy', e.y).attr('r', 4).style('fill', C[e.i]); svg.append('text').attr('x', w - m.r + 14).attr('y', e.y + 4).text(cap(e.n)); });
   const rule = svg.append('line').attr('y1', m.t).attr('y2', h - m.b).style('stroke', 'var(--chart-reference)').attr('visibility', 'hidden'), tip = tooltip(el);
-  svg.on('pointermove pointerdown', (e) => { const hr = Math.max(0, Math.min(23, Math.round(x.invert(d3.pointer(e, svg.node())[0])))); rule.attr('x1', x(hr)).attr('x2', x(hr)).attr('visibility', 'visible'); tip.show(x(hr), 70, `${hh(hr)} to ${hh(hr + 1)}`, names.map((n) => `${cap(n)}: ${few(at(n, hr))} trips lost`)); }).on('pointerleave', () => { rule.attr('visibility', 'hidden'); tip.hide(); });
+  svg.on('pointermove pointerdown', (e) => { const hr = Math.max(0, Math.min(23, Math.round(x.invert(d3.pointer(e, svg.node())[0])))); rule.attr('x1', x(hr)).attr('x2', x(hr)).attr('visibility', 'visible'); tip.show(x(hr), 70, `${hh(hr)} to ${hh(hr + 1)}`, names.map((n) => `${cap(n)}: ${few(at(n, hr))} trips lost`)); }).on('pointerleave', leave(() => { rule.attr('visibility', 'hidden'); tip.hide(); }));
 });
 
 // ---------- one station
@@ -393,13 +408,27 @@ text('ssentence', () => {
   const need = refillOf(s);
   return `${s.borough}. Number ${s.loss_rank} of ${n} by lost trips. ${need ? `It is worst from ${hh(need.from_hour)} to ${hh(need.from_hour + 3)} on ${need.day_type}s.` : `The worst hour starts at ${hh(s.worst_hour)} on ${s.worst_day_type}s.`}`;
 });
+// Where should a sign point? To the nearest station that has bikes at least 80% of the time in the three hours when this one is worst.
+function signFrom(s) {
+  if (s.trips_week === 0 || s.lost_low >= s.lost / 2) return null;                          // most customers had no bike nearby
+  const need = refillOf(s), day = need ? need.day_type : s.worst_day_type, from = need ? need.from_hour : Math.min(21, Math.max(0, s.worst_hour - 1));
+  const has = (o) => { const p = profiles().get(o.station_id + '|' + day); return p ? 100 - d3.mean(p.empty.slice(from, from + 3)) : 0; };
+  const best = nearby(s).map((d) => ({ ...d, has: has(d.o) })).find((d) => d.has >= 80);      // nearby is sorted by distance
+  return best && { ...best, day, from };
+}
 text('sadvice', () => {
-  const s = current(), close = nearby(s), need = refillOf(s);
+  const s = current(), need = refillOf(s), sign = signFrom(s), advice = [];
   if (s.trips_week === 0 || s.lost < 1) return '';
-  const bring = need ? `bring ${plural(need.bikes, 'bike')} before ${hh(need.from_hour)} on ${need.day_type}s` : '';
-  const other = close.length && s.lost_low < s.lost / 2 ? d3.least(close, (d) => d.o.empty_hours_day) : null;      // most customers had a bike nearby
-  if (other) return `What to do: try a sign to ${other.o.name}, ${num(other.m)} m away, which is empty ${pct(other.o.empty_hours_day / 24 * 100)} of the day.${bring ? ` Or ${bring}.` : ''}`;
-  return bring ? `What to do: ${bring}.` : '';
+  if (sign) advice.push(`try a sign to ${sign.o.name}, ${num(sign.m)} m away. From ${hh(sign.from)} to ${hh(sign.from + 3)} on ${sign.day}s it has bikes ${pct(sign.has)} of the time.`);
+  if (need) advice.push(`${sign ? 'Or bring' : 'bring'} ${plural(need.bikes, 'bike')} before ${hh(need.from_hour)} on ${need.day_type}s.`);
+  if (need && s.taken_away >= need.bikes) advice.push(`TfL’s vans took away about ${num(s.taken_away)} bikes a weekday here in 2025, so look at their rounds first.`);
+  return advice.length ? 'What to do: ' + advice.join(' ') : '';
+});
+// The three stations where a sign could win back most: the loss, minus what is left if everyone walks up to 300 metres.
+dash.draw('signs', (el) => {
+  if (!rows('stations') || !rows('refill') || !profiles()) { el.textContent = '…'; return; }
+  const best = [...rows('stations')].sort((a, b) => (b.lost - b.lost_low) - (a.lost - a.lost_low)).filter((s) => signFrom(s)).slice(0, 3);
+  el.replaceChildren(...best.flatMap((s, i) => [i === 0 ? '' : i === 2 ? ' and ' : ', ', button('bk-link', s.name.split(',')[0], () => goStation(s.station_id))]));
 });
 const known = (field) => () => (current().trips_week === 0 ? 'Unknown' : few(current()[field]));
 text('slost', known('lost'), here); text('slow', known('lost_low'), here); text('shigh', known('lost_high'), here); text('strips', () => num(current().trips_week), here);
@@ -414,7 +443,7 @@ const nearby = (s) => rows('stations').filter((o) => o !== s).map((o) => ({ o, m
 dash.draw('near', (el) => {
   const st = rows('stations'), s = current(); if (!st || !s) { el.replaceChildren(); return; }
   const list = nearby(s);
-  el.replaceChildren(...(list.length ? list.map(({ o, m }) => { const b = button('', undefined, () => goStation(o.station_id)); b.append(make('span', '', o.name), make('span', '', `${num(m)} m, empty ${pct(o.empty_hours_day / 24 * 100)}`)); return b; }) : [make('p', '', 'None. A customer who finds this station empty has nowhere close to go.')]));
+  el.replaceChildren(...(list.length ? list.map(({ o, m }) => { const b = button('', undefined, () => goStation(o.station_id)); b.append(make('span', '', o.name), make('span', '', `${num(m)} m, empty ${pct(o.empty_hours_day / 24 * 100)}`)); return b; }) : [make('p', '', s.lost_low < 0.8 * s.lost ? 'None today. A station close by was open for part of the period, so some customers had a bike within 300 m.' : 'None. A customer who finds this station empty has nowhere close to go.')]));
 });
 dash.draw('days', (el) => {
   if (wait(el, 'days', 'stations')) return; const id = String(current().station_id), got = new Map(rows('days').filter((r) => String(r.station_id) === id).map((r) => [r.day, r]));
@@ -424,12 +453,12 @@ dash.draw('days', (el) => {
   const g = svg.append('g').selectAll('g').data(all).join('g').attr('transform', (d) => `translate(${x(+d.t)},0)`);
   g.append('rect').attr('width', x.bandwidth()).attr('y', (d) => y(d.a)).attr('height', (d) => y(0) - y(d.a)).style('fill', C[0]); g.append('rect').attr('width', x.bandwidth()).attr('y', (d) => y(d.a + d.b)).attr('height', (d) => Math.max(0, y(d.a) - y(d.a + d.b) - 1.5)).style('fill', C[1]);
   svg.append('g').selectAll('text').data(all.filter((d, i) => i % (w < 520 ? 10 : 5) === 0)).join('text').attr('x', (d) => x(+d.t)).attr('y', h - 4).text((d) => d3.utcFormat('%-d %b')(d.t));
-  const tip = tooltip(el); svg.on('pointermove pointerdown', (e) => { const d = all[Math.floor((d3.pointer(e, svg.node())[0] - m.l) / x.step())]; if (!d) { tip.hide(); return; } tip.show(x(+d.t), y(d.a + d.b), d3.utcFormat('%A %-d %B')(d.t), [`Classic: ${num(d.a)}`, `E-bike: ${num(d.b)}`]); }).on('pointerleave', () => tip.hide());
+  const tip = tooltip(el); svg.on('pointermove pointerdown', (e) => { const d = all[Math.floor((d3.pointer(e, svg.node())[0] - m.l) / x.step())]; if (!d) { tip.hide(); return; } tip.show(x(+d.t), y(d.a + d.b), d3.utcFormat('%A %-d %B')(d.t), [`Classic: ${num(d.a)}`, `E-bike: ${num(d.b)}`]); }).on('pointerleave', leave(() => tip.hide()));
 });
 
 // ---------- what if
 const W = () => rows('whatif')[0];
-const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris. The collected data fits that: about half of the customers go on.', lost_high: 'Everyone who meets an empty station gives up.' };
+const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris. In the collected data a little fewer go on, roughly 4 in 10.', lost_high: 'Everyone who meets an empty station gives up.' };
 text('whotext', () => WHO[P().who]);
 text('wbefore', () => num(W().before)); text('wsaved', () => num(W().saved)); text('wgbp', () => gbp(W().gbp)); text('wrefill', () => num(P().refill));
 dash.draw('wsentence', (el) => { const r = rows('whatif'), p = P(); if (!r) { el.textContent = '…'; return; } if (!p.refill) { el.textContent = 'Move the slider to see what refilling is worth.'; return; } el.replaceChildren(`Keeping ${p.refill} of ${rows('stations').length} stations filled removes `, mark(Math.round(r[0].share * 100) + '%', 'whatif', 'share', ''), ' of the loss.'); el.querySelectorAll('span').forEach((s) => { delete s.dataset.where; s.dataset.row = '0'; }); });
@@ -442,7 +471,7 @@ dash.draw('curve', (el) => {
   svg.append('path').attr('d', d3.line((d) => x(d), (d) => y(cum[d]))(pts)).style('fill', 'none').style('stroke', C[0]).style('stroke-width', 2);
   const dot = cum[p.refill]; svg.append('circle').attr('cx', x(p.refill)).attr('cy', y(dot)).attr('r', 6).style('fill', C[0]).style('stroke', 'var(--color-panel)').style('stroke-width', 2);
   const tip = tooltip(el), at = (e) => Math.max(0, Math.min(N, Math.round(x.invert(d3.pointer(e, svg.node())[0]) / 5) * 5));
-  svg.style('cursor', 'pointer').on('pointermove', (e) => { const n = at(e); tip.show(x(n), y(cum[n]), `${n} stations`, [`${num(cum[n])} trips won back a week`]); }).on('pointerleave', () => tip.hide()).on('click', (e) => dash.setParams({ refill: at(e) }));
+  svg.style('cursor', 'pointer').on('pointermove', (e) => { const n = at(e); tip.show(x(n), y(cum[n]), `${n} stations`, [`${num(cum[n])} trips won back a week`]); }).on('pointerleave', leave(() => tip.hide())).on('click', (e) => dash.setParams({ refill: at(e) }));
 });
 
 // ---------- example questions

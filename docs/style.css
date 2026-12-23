@@ -105,6 +105,9 @@ a { color: inherit; }
 .bk-near button:hover span:first-child { text-decoration: underline; text-underline-offset: 3px; }
 .bk-near span:last-child { color: var(--color-fg-muted); white-space: nowrap; }
 .bk-ctl { display: grid; gap: 4px; }
+.bk-ctl .bk-seg { justify-self: start; }
+#play { min-width: 134px; }        /* the buttons must not move when it turns into Pause */
+.bk-do .bk-link { text-decoration-color: currentColor; }
 .bk-ctl .bk-row b { font-variant-numeric: tabular-nums; }
 .bk pre { margin: 0; overflow-x: auto; font-size: 12.5px; line-height: 1.5; padding: var(--pad-md); border: 1px solid var(--color-border-line); border-radius: var(--radius); }
 .bk details > summary { cursor: pointer; font-weight: var(--font-weight-medium); min-height: 32px; }
