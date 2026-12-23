@@ -22,17 +22,17 @@ Nobody can see what a customer does at an empty station, so this is a middle est
 
 What it means for the operations manager:
 
-1. **Point customers to the nearest bike.** For 57% of the lost trips there is one within 300 metres in a straight line. Roughly 4 in 10 customers already go on by themselves. If one in ten of the others walks there too, that is about 240 trips a week, or £13,000 a year. So it has to be cheap: the app, or a printed sign. Start at Waterloo Station 3, Imperial College and River Street.
-2. **Keep today's van rounds.** Without TfL's vans, about 240 to 320 more trips would be lost on a weekday. I played the collected weeks again with two other ways to choose their stops, and the best one wins back 12 trips a weekday at most. [How it was tested](#what-tfls-own-vans-do-today)
+1. **Point customers to the nearest bike.** For 57% of the lost trips there is one within 300 metres in a straight line. Roughly 4 in 10 customers already go on by themselves. If one in ten of the others walks there too, that is about 240 trips a week, worth about £250. So it has to be cheap: the app, or a printed sign. Start at Waterloo Station 3, Imperial College and River Street.
+2. **Keep today's van rounds.** TfL's vans save at least 240 trips a weekday. I played the collected weeks again with two other ways to choose their stops, and neither did clearly better. [How it was tested](#what-tfls-own-vans-do-today)
 3. **Do not buy more vans for this.** The best extra van wins back about 12 trips in a six-hour shift, or £2 an hour in fares. Even if every customer gives up at an empty station, and the plan is made for that, it is about £5 an hour. A driver costs about £20.
-4. **Count before you roll it out.** Put a sign with a QR code at 20 stations for a month. Count the scans, and how many of them end in a hire at the next station. Comparing hires alone is not enough: [even with 240 stations for twelve weeks](reference/customers.md#how-large-must-a-trial-with-signs-be), the effect is smaller than the normal ups and downs.
+4. **Test it in the app first.** Show the nearest bike to a random half of the customers who open an empty station in the app, and count how many in each half hire a bike within ten minutes. About 1,200 customers in each half are enough. A trial with signs on the street would need [more than 240 stations for twelve weeks](reference/customers.md#how-large-must-a-trial-be).
 
 | What the data shows | What it means for operations |
 |---|---|
 | The 20 worst stations stand for only 12% of the loss. Half of it is spread over 146 stations | Fixing a short list of stations is not enough. What is done has to be cheap enough for hundreds of them |
 | 24% of the lost trips are on weekdays between 08:00 and 10:00 | Bikes have to be in place before 08:00 |
 | On weekdays, 31% of the lost trips before noon are in the centre, and 67% after 18:00 | Stations outside the centre need bikes for the way in, the centre for the way home |
-| Exhibition Road, Knightsbridge loses 39 trips a week. It fills up on weekday mornings, and vans take bikes away (about 37 a day in 2025). Between 19:00 and 20:00 it is empty 41% of the time | Bring ten bikes at about 17:00. That covers about half of the customers who meet an empty station later that day. Earlier helps less: at 14:00 there is not room for ten more |
+| Exhibition Road, Knightsbridge loses 39 trips a week. It fills up on weekday mornings, and vans take bikes away (about 37 a day in 2025). Between 19:00 and 20:00 it is empty 41% of the time | If a van is free at about 17:00, ten bikes here cover about half of the customers who meet an empty station later that day. Earlier helps less: at 14:00 there is not room for ten more |
 | Westminster loses the most trips (990 a week), Hammersmith and Fulham the largest share of its own trips (4.8%) | A ranking in trips and a ranking in percent point at different areas, so the page shows both |
 | Waterloo Station 3 is empty 8% of the day, but 12% of its customers find it empty | Follow up on customers, not on hours. A busy station can look fine on the clock and still fail in the rush hour |
 | About 8,500 returns a week meet a full station | As common as meeting an empty one. The trip is not lost, but the customer has to ride on |
@@ -80,7 +80,7 @@ The study did not measure the walk on from an empty station, and one of its auth
 | The first nine days are included | 4,150 |
 | The first weekend is left out as well | 4,119 |
 
-- **Demand is from one year earlier** (16 November to 15 December 2025), because TfL publishes journeys with several months of delay. There are about as many customers now: `src/check_giving_up.py` finds 99% of last year's in the collected data. Trips that were already lost in 2025 are missing, which makes the estimate too low.
+- **Demand is from one year earlier** (16 November to 15 December 2025), because TfL publishes journeys with several months of delay. There are about as many customers now: `src/check_giving_up.py` finds 99% of last year's in the collected data. In the weekday rush hours it is about 95%. Trips that were already lost in 2025 are missing, which makes the estimate too low.
 - **Docked bikes are assumed to work.** The API does not say whether a bike is broken.
 - **Six stations have no journeys from last year.** Their loss is shown as unknown, not as zero, and they are not in the total.
 - **December is a quiet month.** The number says nothing about summer.
@@ -120,25 +120,25 @@ Everything here assumes that a refilled station gets its normal customers. TfL's
 
 TfL's feed does not say where the vans are, but a van moves many bikes at once. A group of friends can do that too, so `sql/05_van_stops.sql` asks last year's journeys, which have customers in them but no vans: how many bikes have customers taken or returned here in five minutes, at most? When a station gets or loses at least five bikes in five minutes, and more than that record, it is counted as a van.
 
-The result fits TfL's journey files, where a bike that ends one trip at A and starts the next at B was carried there. They show about 1,000 bikes a weekday in 2025, and mostly at the same stations (correlation 0.80). About 6 of the 80 stops are probably groups of customers after all.
+The result fits TfL's journey files, where a bike that ends one trip at A and starts the next at B was carried there. They show about 1,000 bikes a weekday in 2025, and mostly at the same stations (correlation 0.80). About 6 of the 80 stops are probably groups of customers after all. Only 660 collected bikes a weekday are found. The rest are probably collected a few at a time, which looks like customers.
 
-On an average weekday the vans leave 970 bikes at 80 stops. 49% of the bikes were needed within a day: without them, customers would have found the station empty. 14% of the stops were at a station that already had ten bikes.
+On an average weekday the vans drop off 970 bikes at 80 stops. 49% of the bikes were needed within a day: without them, customers would have found the station empty. 14% of the stops were at a station that already had ten bikes.
 
 Could they do better? `src/van_stops.py` plays the collected weeks again, five minutes at a time, and lets the vans do something else. A bike that is not left at a station is missing there until a customer or a van would have noticed:
 
 | What if the vans | Stops that move | Extra driving | Trips a weekday, compared with today |
 |---|---|---|---|
-| stayed at home | all of them | | 240 to 320 fewer |
+| stayed at home | all of them | | at least 240 fewer |
 | left no bikes where there are ten, and drove on to the station within 2 km where the forecast says they help most | 11 of 80 | 15 km | 1 to 12 more |
 | followed the forecast at every stop | 70 of 80 | 91 km | 7 to 59 fewer |
 
-There are two numbers because nobody knows if customers who found a full station would have come back when there was room.
+There are two numbers because nobody knows if customers who found a full station would have come back when there was room. And it says "at least" because the replay looks at one station at a time. It does not see that a customer who walks on takes a bike from the next station, or that a trip that is never made never brings a bike to its end. Both make a London without vans worse.
 
 ![What the vans do today, and what would happen if they did something else](docs/page_vans.png)
 
-So the drivers already do about as well as this data can, and my advice is to leave their rounds alone. The first version of this test said the opposite: 43 more trips a weekday, if the vans left no bikes where there were ten. It was wrong in two ways. Groups of customers were counted as vans, and the bikes that were missing afterwards came back for free. When that was fixed, the gain was almost gone.
+Neither of the two other ways did clearly better, so my advice is to leave the rounds alone. The first version of this test said the opposite: 43 more trips a weekday, if the vans left no bikes where there were ten. It was wrong in two ways. Groups of customers were counted as vans, and the bikes that were missing afterwards came back for free. When that was fixed, the gain was almost gone.
 
-This does not mean that the vans pay for themselves. 240 to 320 trips are worth about £250 to £340 in fares, and with the times in the refill plan the stops take roughly 40 hours of work a weekday. They are there for the service, and for the full stations, which this project counts but does not price.
+Do the vans pay for themselves? This data cannot settle that. The trips they save are worth at least £250 a weekday in fares, but full stations, and members who would leave a scheme with empty stations, are not priced here.
 
 ---
 
@@ -199,7 +199,7 @@ It works backwards from the end, one small step at a time, and banks price optio
 
 `src/check_forecast.py` tests it on every hour of the collected weeks:
 
-- **Can the chance be trusted?** Not at first. Stations that still had bikes ran out only about 0.7 times as often as calculated, because vans come, and because the busiest hours have fewer customers than last year. So the forecast multiplies by 0.7. With one week hidden at a time, the number was 0.66 to 0.71. Now, when it says about 75%, the station is empty 72% of the time, and when it says about 35%, 36%
+- **Can the chance be trusted?** Not at first. Stations that still had bikes ran out only about 0.7 times as often as calculated. The vans are not the reason: it is the same where no van came. The calculation uses an average day, and a station that still has bikes is often having a quieter day than that. So the forecast multiplies by 0.7. With one week hidden at a time, the number was 0.66 to 0.71. Now, when it says 25%, 25% of the stations run out, when it says 44%, 42%, and when it says 54%, 47%
 - **Does it see new empty stations coming?** With a warning at 20% it finds 44% of them, and 30% of the warnings are right. Assuming that nothing changes finds none
 - **Does it help a van?** A list of 20 stations to drive to catches 24% of the trips that are lost in the hours after, on weekdays. The busiest of those that are empty right now catch 16%, and a perfect list 41%. A simple sum, the customers of a normal day minus returned bikes minus the bikes that are there, catches 22%. So most of the value is in the data, not in the method
 - **Is machine learning better?** Hardly. The average squared error in the last week was 0.0278 for a model trained on the weeks before (gradient boosting), 0.0285 for the forecast and 0.0412 for assuming that nothing changes. I use the one that can be explained
