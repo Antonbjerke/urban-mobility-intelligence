@@ -7,7 +7,7 @@
 3. Every real stop is done again: the same van, the same time and the same bikes. But if the station already has
    ten bikes, the van drives on to a station within 2 km that needs them more.
 
-It needs the full database, with every snapshot. The results are saved in van_stops, van_test and van_swaps.
+It needs the full database, with every snapshot. The results are saved in van_stops and van_test.
 """
 import math
 import sys
@@ -77,7 +77,7 @@ def bikes_taken_after_refills(world, stops):
     return np.array(list(result.values()))
 
 
-# ---- Three ways to choose where the bikes go. now: bikes at every station when the van comes.
+# ---- Four ways to choose where the bikes go. now: bikes at every station when the van comes.
 
 def nowhere(world, t, station, load, now):
     """What if the van had left no bikes at all? Shows what the vans are worth today."""
@@ -91,14 +91,25 @@ def rule_of_thumb(world, t, station, load, now):
     return lost.argmax() if now[station] >= ENOUGH and lost.max() > 0 else station
 
 
-def with_forecast(world, t, station, load, now):
-    """Ten bikes already? Drive on to the station where the forecast says that the bikes win back most trips."""
+def trips_won_back(world, t, station, load, now):
+    """What the bikes are worth at every station within reach, judging from the forecast."""
     room = np.minimum(world.bikes[t] + world.free[t], world.docks)
     after = np.minimum(now + load, np.maximum(room, now))
     customers, rows = world.forecast[world.weekend[t], world.hour[t]], np.arange(len(now))
     won = (customers[rows, now] - customers[rows, after]) * world.give_up[t]
-    won[(rows == station) | (world.km[station] > MAX_KM) | ~world.is_open[t]] = 0
-    return won.argmax() if now[station] >= ENOUGH and won.max() > 0 else station
+    won[(world.km[station] > MAX_KM) | ~world.is_open[t]] = 0
+    return won
+
+
+def with_forecast(world, t, station, load, now):
+    """Ten bikes already? Drive on to the station where the forecast says that the bikes win back most trips."""
+    return always_the_best(world, t, station, load, now) if now[station] >= ENOUGH else station
+
+
+def always_the_best(world, t, station, load, now):
+    """Ten bikes or not: drive on whenever the forecast says that the bikes win back more trips somewhere else."""
+    won = trips_won_back(world, t, station, load, now)
+    return won.argmax() if won.max() > won[station] else station
 
 
 def replay(world, stops, choose):
@@ -176,17 +187,18 @@ def main(database):
     world.forecast = forecast_for_every_hour(world)
     stops = load_stops(db, world)
     taken = bikes_taken_after_refills(world, stops)
-    low, high = interval(taken, lambda x: x[0] / x[1])
-    print(f"\nBikes taken in the three hours after a van filled an empty station: {taken[:, 0].sum():,.0f}. On other days at the same "
-          f"stations and hours: {taken[:, 1].sum():,.0f}. That is {taken[:, 0].sum() / taken[:, 1].sum():.0%} ({low:.0%} to {high:.0%}).")
+    after_van, other_days = taken.sum(axis=0)
+    if other_days > 0:
+        low, high = interval(taken, lambda x: x[0] / x[1])
+        print(f"\nBikes taken in the three hours after a van filled an empty station: {after_van:,.0f}. On other days at the same "
+              f"stations and hours: {other_days:,.0f}. That is {after_van / other_days:.0%} ({low:.0%} to {high:.0%}).")
 
     db.execute("""CREATE OR REPLACE TABLE van_test (rule VARCHAR, day_type VARCHAR, stops DOUBLE, moved DOUBLE,
                   won DOUBLE, lost DOUBLE, low DOUBLE, high DOUBLE, km DOUBLE)""")
-    db.execute("CREATE OR REPLACE TABLE van_swaps (day_type VARCHAR, from_station INTEGER, to_station INTEGER, times INTEGER, km DOUBLE)")
     print("\nTrips per day compared with today    stops moved     won    lost   difference   95% interval   km")
-    for rule in (nowhere, rule_of_thumb, with_forecast):
+    for rule in (nowhere, rule_of_thumb, with_forecast, always_the_best):
         trips, moves = replay(world, stops, rule)
-        for day_type in ("weekday", "weekend"):
+        for day_type in sorted(set(kinds.values())):
             days = np.array([trips[day] for day in kinds if kinds[day] == day_type])
             here = [m for m in moves if kinds[m[0]] == day_type]
             today = sum(s[3] == "drop off" and kinds[world.day[s[1]]] == day_type for s in stops) / len(days)
@@ -197,13 +209,6 @@ def main(database):
             db.execute("INSERT INTO van_test VALUES (?,?,?,?,?,?,?,?,?)", [name, day_type, today, len(here) / len(days), won, lost, low, high, km])
             print(f"{name + ', ' + day_type:34}{len(here) / len(days):6.0f} of {today:3.0f}{won:8.0f}{lost:8.0f}{won - lost:13.0f}"
                   f"{f'{low:.0f} to {high:.0f}':>15}{km:5.0f}")
-            if rule is rule_of_thumb:
-                pairs = {}
-                for _, old, new, km in here:
-                    pairs.setdefault((old, new), []).append(km)
-                for (old, new), km in pairs.items():
-                    db.execute("INSERT INTO van_swaps VALUES (?,?,?,?,?)", [day_type, world.stations[old]["station_id"],
-                                                                            world.stations[new]["station_id"], len(km), float(km[0])])
     db.close()
 
 

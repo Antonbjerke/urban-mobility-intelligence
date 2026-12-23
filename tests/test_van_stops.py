@@ -71,6 +71,21 @@ def test_the_van_stays_if_the_station_has_few_bikes_or_the_other_one_is_too_far_
     assert van_stops.replay(small_world([[17, 0]] * 12, [[0, 1]] * 12, km=2.1), stop, van_stops.rule_of_thumb)[1] == []
 
 
+def test_the_forecast_knows_where_a_rush_is_coming():
+    # Station 1 has 12 bikes, but 40 customers are coming. Station 2 is empty, and three are coming.
+    bikes, stop = np.arange(31), [(2, 2, 0, "drop off", 5, 12)]
+    world = small_world([[17, 0]] * 12, [[1, 0.1]] * 12)
+    world.forecast = {(0, 8): np.array([np.maximum(40 - bikes, 0), np.maximum(3 - bikes, 0)])}
+    assert len(van_stops.replay(world, stop, van_stops.rule_of_thumb)[1]) == 1
+    assert van_stops.replay(world, stop, van_stops.with_forecast)[1] == []
+
+    # The other way round, and only 5 bikes at station 1: one rule asks for ten bikes before the van drives on.
+    world = small_world([[10, 0]] * 12, [[0.1, 1]] * 12)
+    world.forecast = {(0, 8): np.array([np.maximum(3 - bikes, 0), np.maximum(40 - bikes, 0)])}
+    assert van_stops.replay(world, stop, van_stops.with_forecast)[1] == []
+    assert len(van_stops.replay(world, stop, van_stops.always_the_best)[1]) == 1
+
+
 def test_without_the_van_customers_find_the_station_empty():
     # The van brings 3 bikes to an empty station, and one is taken every five minutes: 3, 2, 1, 0, 0, 0.
     # Without the van the station is empty from the start: one customer is lost in each of the five periods after it.
