@@ -14,6 +14,7 @@ import duckdb
 
 import config
 from ask import run_sql
+from van_stops import ENOUGH
 
 OUT = "docs/data"
 SHORT_NAMES = {"Kensington and Chelsea": "Kensington", "Hammersmith and Fulham": "Hammersmith", "City of London": "City"}
@@ -28,7 +29,6 @@ QUERIES = {
     "totals": """
         SELECT round(SUM(lost_trips_week_low)) AS low, round(SUM(lost_trips_week)) AS lost, round(SUM(lost_trips_week_high)) AS high,
                round(SUM(lost_gbp_week)) AS gbp, round(SUM(trips_week)) AS trips, COUNT(*) AS stations,
-               (SELECT round(SUM(taken_away)) FROM moved_bikes) AS moved,
                (SELECT CAST(from_date AS VARCHAR) FROM build_info) AS first_day, (SELECT CAST(to_date AS VARCHAR) FROM build_info) AS last_day
         FROM station_summary""",
     "stations": """
@@ -55,7 +55,7 @@ QUERIES = {
         FROM refill_list WHERE lost_trips >= 0.5 ORDER BY day_type, priority""",
     "profiles": f"""
         SELECT station_id, day_type, {hours('100 * empty_share', 1)} AS empty_pct, {hours('100 * full_share', 1)} AS full_pct,
-               {hours('trips_out', 2)} AS trips, {hours('lost_trips', 3)} AS lost
+               {hours('trips_out', 2)} AS trips, {hours('trips_in', 2)} AS returned, {hours('lost_trips', 3)} AS lost
         FROM lost_hour WHERE station_id IN (SELECT station_id FROM station_summary) GROUP BY ALL ORDER BY ALL""",
     "days": """
         SELECT station_id, CAST(day AS VARCHAR) AS day, trips, ebike_trips FROM trips_day
@@ -67,6 +67,21 @@ QUERIES = {
     "plan_test": """
         SELECT day_type, shift, area, van, days, promised, won, lost_at_source
         FROM plan_test WHERE promised > 0 ORDER BY day_type, shift, area, van""",
+    "vans_today": f"""
+        SELECT v.day_type, COUNT(*) / d.n AS stops, round(SUM(v.bikes) / d.n) AS bikes,
+               round(SUM(needed_day) / SUM(v.bikes), 3) AS needed, round(COUNT(*) FILTER (bikes_before >= {ENOUGH}) / COUNT(*), 3) AS enough
+        FROM van_stops v JOIN (SELECT day_type, COUNT(*) AS n FROM days GROUP BY day_type) d USING (day_type)
+        WHERE action = 'drop off' GROUP BY v.day_type, d.n ORDER BY v.day_type""",
+    "van_test": """
+        SELECT rule, day_type, round(moved, 2) AS moved, round(won - lost, 1) AS net, round(low, 1) AS low, round(high, 1) AS high,
+               round(km, 1) AS km
+        FROM van_test ORDER BY ALL""",
+    "van_habits": f"""
+        SELECT v.day_type || '-' || v.station_id AS id, v.day_type, v.station_id, s.name, COUNT(*) AS stops,
+               COUNT(*) FILTER (bikes_before >= {ENOUGH}) AS too_many, round(AVG(bikes_before) FILTER (bikes_before >= {ENOUGH})) AS there
+        FROM van_stops v JOIN station_summary s USING (station_id)
+        WHERE action = 'drop off' GROUP BY v.day_type, v.station_id, s.name HAVING too_many >= 2 ORDER BY v.day_type, too_many DESC, s.name""",
+    "forecast_test": "SELECT test, name, round(value, 4) AS value FROM forecast_test ORDER BY ALL",
 }
 
 
