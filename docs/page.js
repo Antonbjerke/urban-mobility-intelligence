@@ -85,8 +85,6 @@ function open(tab, link = true) {
   if (link) dash.setLink(tab);
 }
 const on = (sel, type, fn) => document.querySelectorAll(sel).forEach((e) => e.addEventListener(type, fn));
-// The frame around the chosen button is for the keyboard. After a click it is only in the way.
-for (const [type, mouse] of [['pointerdown', true], ['keydown', false]]) document.addEventListener(type, () => document.querySelectorAll('.bk').forEach((e) => e.classList.toggle('bk-mouse', mouse)), true);
 on('.bk-tabs [data-tab]', 'click', (e) => open(e.currentTarget.dataset.tab));
 const toTop = () => document.querySelectorAll('.bk-tabs').forEach((t) => t.scrollIntoView({ block: 'start' }));
 function goStation(id) { dash.setParams({ station: String(id), find: '' }); open('station'); toTop(); }

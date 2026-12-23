@@ -37,7 +37,7 @@ a { color: inherit; }
 .bk-tabs button:hover { color: var(--color-fg); }
 .bk-tabs button[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--font-weight-medium); }
 .bk button:focus-visible, .bk select:focus-visible, .bk input:focus-visible, .bk [tabindex]:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
-.bk-mouse button:focus-visible, .bk-mouse [tabindex]:focus-visible { outline: none; }
+.bk [tabindex]:focus:not(:focus-visible) { outline: none; }        /* a frame for the keyboard, not after a click */
 @media (max-width: 480px) { .bk-tabs button { padding: 10px 6px; font-size: 14px; } }        /* all tabs fit on a phone */
 @media (max-width: 370px) { .bk-tabs { gap: 0; } .bk-tabs button { padding: 10px 4px; font-size: 13px; } }
 .bk-tab { display: grid; gap: var(--gap-lg); }
