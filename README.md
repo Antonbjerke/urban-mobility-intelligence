@@ -138,6 +138,8 @@ There are two numbers because nobody knows if customers who found a full station
 
 So the drivers already do about as well as this data can, and my advice is to leave their rounds alone. The first version of this test said the opposite: 43 more trips a weekday, if the vans left no bikes where there were ten. It was wrong in two ways. Groups of customers were counted as vans, and the bikes that were missing afterwards came back for free. When that was fixed, the gain was almost gone.
 
+This does not mean that the vans pay for themselves. 240 to 320 trips are worth about £250 to £340 in fares, and with the times in the refill plan the stops take roughly 40 hours of work a weekday. They are there for the service, and for the full stations, which this project counts but does not price.
+
 ---
 
 ## What is built so far

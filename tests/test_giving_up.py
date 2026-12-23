@@ -87,6 +87,11 @@ def test_a_trial_that_swaps_the_signs_is_not_fooled_by_good_stations_or_good_day
     assert smallest_effect(lambda a, day: day % 5) == pytest.approx(0)
 
 
+def test_the_stations_draw_lots_for_who_gets_the_sign_first():
+    # Station 0 and 3 are good on the same days, 1 and 2 on the others. If 0 and 2 always got the first signs there would be no noise at all.
+    assert smallest_effect(lambda a, day: 10 * ((day % 2 == 0) == (a in (0, 3)))) > 0.1
+
+
 def test_how_large_an_effect_must_be_to_be_seen():
     # All ten customers go on, or nobody does: a coin toss for every station and day. In four weeks both groups have 4 x 14 of
     # them, so the difference has a standard deviation of the square root of 2 x 0.25 / 56. Four times as long: half of it.

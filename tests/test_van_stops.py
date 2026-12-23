@@ -12,12 +12,14 @@ from test_pipeline import summary
 DAY = date(2026, 12, 2)
 
 
-def stops_in(bikes, trips=("2025-12-03 23:00",)):
+def stops_in(bikes, trips=("2025-12-03 23:00",), no_journeys=False):
     """Bikes at one station every five minutes from 08:00. Returns the van stops that the SQL finds."""
     start = datetime(2026, 12, 2, 8, 0)
     status = [(f"{start + timedelta(minutes=5 * i):%Y-%m-%d %H:%M}", number) for i, number in enumerate(bikes)]
     db = summary(status, trips, docks=30)
     db.execute("UPDATE station_status SET docks = 30, empty_docks = 30 - bikes")
+    if no_journeys:
+        db.execute("DELETE FROM trips")
     db.execute(build_database.read_sql("05_van_stops.sql"))
     return db.execute("SELECT action, bikes_before, bikes, needed FROM van_stops ORDER BY started").fetchall()
 
@@ -27,6 +29,8 @@ def test_a_van_that_unloads_for_ten_minutes_is_one_stop():
     assert stops_in([1, 1, 7, 11, 11, 9] + [7] * 40 + [3] * 10) == [("drop off", 1, 10, 7)]
     # The van had just begun when the second snapshot was taken, so the station had 1 bike before it came, not 3.
     assert stops_in([1, 3, 9, 9]) == [("drop off", 1, 8, 0)]
+    # A station without journeys last year has no record to compare with, but it has vans.
+    assert stops_in([0, 0, 9, 9], no_journeys=True) == [("drop off", 0, 9, 0)]
 
 
 def test_jumps_close_after_each_other_are_one_stop_and_later_ones_are_not():
@@ -95,6 +99,8 @@ def test_the_van_drives_on_only_if_the_bikes_win_back_more_there():
     assert not moved(van_stops.ten_bikes_already, before=9) and moved(van_stops.follow_the_forecast, before=9)
     assert not moved(van_stops.ten_bikes_already, km=2.1)
     assert not moved(van_stops.ten_bikes_already, forecast=(40, 3))         # a rush is coming to the first station
+    nobody_comes = small_world([[0, 0]], [[0, 0]])
+    assert van_stops.follow_the_forecast(nobody_comes, 0, 1, 5, np.array([0, 0])) == 1      # nothing to win anywhere, so it stays
 
 
 def test_without_vans_customers_find_the_station_empty():
