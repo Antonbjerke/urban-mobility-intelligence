@@ -115,39 +115,29 @@ def always_the_best(world, t, station, load, now):
 def replay(world, stops, choose):
     """Do every real stop again, but let choose() decide where the bikes go.
     Returns the trips won and lost per day compared with what really happened, and every move."""
-    size = len(world.stations)
-    arrivals, drop_offs = {}, {}
+    visits, drop_offs = {}, {}
     for started, finished, station, action, load, _ in stops:
-        arrivals.setdefault(started, []).append(station)
+        visits.setdefault(started, []).append((station, load if action == "pick up" else 0))
         if action == "drop off":
             drop_offs.setdefault(finished, []).append((station, load))
 
-    extra = np.zeros(size)              # bikes more (+) or fewer (-) than the station really had
+    extra = np.zeros(len(world.stations))       # bikes more (+) or fewer (-) than the station really had
     trips = {day: np.zeros(2) for day in world.day}
     moves, on_the_way = [], []
     for t in range(len(world.bikes)):
         bikes, free, is_open, customers = world.bikes[t], world.free[t], world.is_open[t], world.customers[t]
-        extra[arrivals.get(t, [])] = 0                      # the next van brings the station back to what really happened
+        for station, picked_up in visits.get(t, []):
+            # The next van takes extra bikes with it. If bikes are missing, it picks up fewer, but it never brings more.
+            extra[station] = min(extra[station] + picked_up, 0)
         for move in [m for m in on_the_way if m[0] <= t]:
             extra[move[1]] += move[2]
             on_the_way.remove(move)
-
-        # More bikes than in reality: customers who found the station empty now get one.
-        served = np.where(world.is_empty[t], np.clip(extra, 0, customers), 0)
-        # Fewer: when no bikes are left, customers find it empty. Bikes that were taken in reality cannot be taken.
-        turned_away = np.where(is_open & (extra < 0) & (bikes + extra <= 0), customers, 0)
-        not_there = np.where(is_open, np.maximum(-(bikes + extra), 0), 0)
-        trips[world.day[t]] += served @ world.give_up[t], turned_away @ world.give_up[t]
-        extra += not_there - served
-        # Never more bikes than docks. And a full station that has fewer bikes now can take some back.
-        extra = np.where(is_open, np.minimum(extra, free), extra)
-        extra += np.where(is_open & (extra < 0) & (free == 0), np.minimum(-extra, world.returns[t]), 0)
 
         for station, load in drop_offs.get(t, []):
             now = bikes + extra
             for _, other, coming in on_the_way:
                 now[other] += coming
-            now[station] -= load                            # before the van came
+            now[station] -= load                # before the van came
             now = np.clip(np.round(now), 0, world.docks).astype(int)
             new = choose(world, t, station, load, now)
             if new is None:
@@ -158,6 +148,17 @@ def replay(world, stops, choose):
                 extra[station] -= leave
                 on_the_way.append((t + max(1, math.ceil(minutes / 5)), new, leave))
                 moves.append((world.day[t], station, int(new), world.km[station, new]))
+
+        # Nobody can take a bike that is not there, or leave one without a free dock.
+        extra = np.where(is_open, np.clip(extra, -bikes, free), extra)
+        # Extra bikes: customers who found the station empty get one now.
+        served = np.where(world.is_empty[t], np.clip(extra, 0, customers), 0)
+        # Missing bikes: customers who got one of the last bikes find the station empty now.
+        turned_away = np.where(is_open & (bikes > 0) & (bikes + extra <= 0), customers, 0)
+        trips[world.day[t]] += served @ world.give_up[t], turned_away @ world.give_up[t]
+        extra -= served
+        # A full station has room now if bikes are missing, so bikes that could not be returned are returned.
+        extra += np.where(is_open & (extra < 0) & (free == 0), np.minimum(-extra, world.returns[t]), 0)
     return trips, moves
 
 

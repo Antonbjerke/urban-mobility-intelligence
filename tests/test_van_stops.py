@@ -32,9 +32,12 @@ def test_jumps_close_after_each_other_are_one_stop_and_later_ones_are_not():
     assert [stop[2] for stop in stops_in([0, 0, 5, 5, 5, 5, 5, 11, 11])] == [5, 6]  # 25 minutes apart
 
 
-def test_bikes_after_the_next_van_do_not_count():
-    # The first van brings 10. Before the next one the station never has fewer than 8, so 2 were needed.
-    assert stops_in([0, 0, 10, 10, 8, 8, 8, 2, 2, 0, 0])[0] == ("drop off", 0, 10, 2, 2)
+def test_bikes_were_needed_if_the_station_runs_out_within_a_day():
+    # Six bikes were left at 08:10. After that the lowest number is 5 for three hours. At 14:00 a new van came,
+    # but later in the day the station was empty anyway. So in the end all six were needed.
+    until_14 = [0, 0, 6, 6] + [5] * 68
+    assert stops_in(until_14)[0] == ("drop off", 0, 6, 1, 1)
+    assert stops_in(until_14 + [15] * 24 + [12, 9, 5, 2, 0])[0] == ("drop off", 0, 6, 1, 6)
 
 
 def test_customers_and_closed_stations_are_not_vans():
@@ -88,17 +91,26 @@ def test_the_forecast_knows_where_a_rush_is_coming():
 
 def test_without_the_van_customers_find_the_station_empty():
     # The van brings 3 bikes to an empty station, and one is taken every five minutes: 3, 2, 1, 0, 0, 0.
-    # Without the van the station is empty from the start: one customer is lost in each of the five periods after it.
+    # Without the van the station is empty from the start, so three customers are lost.
     world = small_world([[0, 9], [3, 9], [2, 9], [1, 9], [0, 9], [0, 9], [0, 9]], [[1, 0]] * 7)
     trips, _ = van_stops.replay(world, [(1, 1, 0, "drop off", 3, 0)], van_stops.nowhere)
-    assert trips[DAY] == pytest.approx([0, 3])          # the customers after 09:20 were lost in reality too
+    assert trips[DAY] == pytest.approx([0, 3])          # the customers after 08:20 were lost in reality too
 
 
-def test_the_next_van_brings_the_station_back_to_what_really_happened():
+def test_extra_bikes_only_count_until_the_next_van():
     world = small_world([[17, 0]] * 4 + [[17, 8]] * 8, [[0, 1]] * 12)
     stops = [(1, 1, 0, "drop off", 5, 12), (4, 4, 1, "drop off", 8, 0)]
     trips, _ = van_stops.replay(world, stops, van_stops.rule_of_thumb)
-    assert trips[DAY] == pytest.approx([2, 0])          # the extra bikes only count until the real van came
+    assert trips[DAY] == pytest.approx([2, 0])
+
+
+@pytest.mark.parametrize("action, load, lost", [("drop off", 8, 5), ("pick up", 5, 0), ("pick up", 3, 2)])
+def test_missing_bikes_are_only_replaced_by_a_van_that_collects(action, load, lost):
+    # The first van leaves no bikes, so five are missing. Then a second van comes, and after that the last five bikes are taken.
+    # If the second van brought bikes, all five customers are lost. If it collected three, it takes none, and two are still missing.
+    world = small_world([[9, 9]] * 4 + [[bikes, 9] for bikes in (5, 4, 3, 2, 1, 0)], [[0, 0]] * 4 + [[1, 0]] * 6)
+    trips, _ = van_stops.replay(world, [(1, 1, 0, "drop off", 5, 0), (3, 3, 0, action, load, 9)], lambda w, t, s, n, b: None if t == 1 else s)
+    assert trips[DAY][1] == pytest.approx(lost)
 
 
 def test_customers_after_a_refill_are_compared_with_other_days():

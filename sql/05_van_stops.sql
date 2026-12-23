@@ -51,28 +51,25 @@ SELECT
 FROM numbered
 GROUP BY station_id, action, stop_number;
 
--- 3. WERE THE BIKES NEEDED? If ten bikes arrive and the station never has fewer than six before the next van comes,
---    six of them were never needed: it would not have run out without them. Followed for three hours and for one day.
+-- 3. WERE THE BIKES NEEDED? If ten bikes arrive and the station never has fewer than six in the next 24 hours,
+--    six of them were not needed: it would not have run out without them. Followed for three hours and for one day.
 CREATE OR REPLACE TABLE van_stops AS
-WITH until_next AS (
-    SELECT *, COALESCE(LEAD(started) OVER (PARTITION BY station_id ORDER BY started), TIMESTAMP '2100-01-01') AS next_van
-    FROM stops WHERE bikes > 0
-),
-lowest AS (
+WITH lowest AS (
     SELECT v.station_id, v.action, v.finished,
            MIN(s.bikes) FILTER (s.ts_utc <= v.finished + INTERVAL 3 HOUR) AS lowest_3h,
            MIN(s.bikes)                                                   AS lowest_day
-    FROM until_next v
+    FROM stops v
     JOIN station_status s
       ON s.station_id = v.station_id
-     AND s.ts_utc > v.finished AND s.ts_utc < v.next_van AND s.ts_utc <= v.finished + INTERVAL 24 HOUR
+     AND s.ts_utc > v.finished AND s.ts_utc <= v.finished + INTERVAL 24 HOUR
      AND s.bikes + s.empty_docks > 0                    -- closed is not the same as empty
     WHERE v.action = 'drop off'
     GROUP BY ALL
 )
 SELECT
-    v.* EXCLUDE (next_van),
+    v.*,
     CASE WHEN v.action = 'drop off' THEN GREATEST(0, v.bikes - l.lowest_3h)  END AS needed_3h,
     CASE WHEN v.action = 'drop off' THEN GREATEST(0, v.bikes - l.lowest_day) END AS needed_day
-FROM until_next v
-LEFT JOIN lowest l USING (station_id, action, finished);
+FROM stops v
+LEFT JOIN lowest l USING (station_id, action, finished)
+WHERE v.bikes > 0;
