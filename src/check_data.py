@@ -54,6 +54,12 @@ def check(database):
         SELECT name, last_seen::VARCHAR AS last_seen FROM stations
         WHERE station_id NOT IN (SELECT station_id FROM open_stations) ORDER BY last_seen""")
 
+    show(db, "Stations that were closed for part of the period (counted as time without loss)", """
+        SELECT s.name, round(100 * SUM(t.minutes) / (SELECT SUM(minutes) FROM snapshots), 0) AS pct_open,
+               round(ANY_VALUE(s.lost_trips_week), 0) AS lost_trips
+        FROM station_state t JOIN station_summary s USING (station_id)
+        GROUP BY s.name HAVING pct_open < 97 ORDER BY pct_open""")
+
     show(db, "Stations with journeys on fewer than 10 days last year: the loss is unknown or uncertain", """
         SELECT name, borough, round(empty_hours_day, 1) AS empty_h, COUNT(day) AS days_with_journeys
         FROM station_summary LEFT JOIN trips_day USING (station_id)
@@ -94,8 +100,8 @@ def check(database):
     show(db, "Stations that lose the most", """
         SELECT loss_rank AS rank, name, round(lost_trips_week, 0) AS likely, round(lost_trips_week_low, 0) AS low,
                round(lost_trips_week_high, 0) AS high, round(empty_hours_day, 1) AS empty_h, round(trips_week, 0) AS trips,
-               worst_day_type AS day, worst_hour AS hour
-        FROM station_summary ORDER BY loss_rank LIMIT 12""")
+               worst_day_type AS day, worst_hour AS hour, COUNT(DISTINCT l.day) AS days_empty
+        FROM station_summary s LEFT JOIN lost_day l USING (station_id) GROUP BY ALL ORDER BY loss_rank LIMIT 12""")
 
     show(db, "Boroughs", """
         SELECT borough, stations, round(lost_trips_week, 0) AS lost_trips, round(100 * loss_rate, 1) AS pct_of_trips
