@@ -3,11 +3,14 @@
     python src/forecast.py          # reads TfL's live feed and prints where bikes are needed most
 
 The forecast needs two things: how many bikes a station has right now, and how many bikes are normally taken
-and returned there at this time of the day (last year's journeys). It is not trained on anything.
+and returned there at this time of the day (last year's journeys).
 
-It works backwards from the end, one small step at a time, the way a bank prices an option in a binomial tree.
+It works backwards from the end, one small step at a time. Banks price options with the same idea.
 At the end the answer is known. One step earlier the answer is the average of what can happen in that step:
 a customer takes a bike, a bike is returned, or nothing happens.
+
+One number is learned from the collected weeks. A station that still has bikes runs out less often than this says,
+because vans come, and because fewer customers come than last year at the busiest times. src/check_forecast.py measures it.
 """
 import sys
 from datetime import datetime, timedelta
@@ -24,6 +27,7 @@ from refill_plan import CAPACITY
 STEPS_PER_HOUR = 240        # 15 seconds: so short that two customers almost never come in the same step
 HOURS = 3                   # how far ahead customers are counted, the same as in the refill plan
 TURNED_AWAY = 1             # bring bikes until fewer than one customer is expected to find the station empty
+STILL_HAS_BIKES = 0.7       # a station that has bikes runs out 0.7 times as often as calculated
 
 
 def step_back(after, customer, back, full, at_empty=0):
@@ -48,6 +52,11 @@ def look_ahead(taken, returned, docks):
             empty = step_back(empty, customer, back, full)
             customers = step_back(customers, customer, back, full, at_empty=1)
     return empty, customers
+
+
+def corrected(table):
+    """What the collected weeks have taught us. The first column is a station with no bikes: there the calculation is right."""
+    return np.hstack([table[:, :1], table[:, 1:] * STILL_HAS_BIKES])
 
 
 def normal_day(db):
@@ -88,8 +97,8 @@ def share_who_give_up(metres, bikes):
 def go_first(stations, bikes, free, taken, returned, now):
     """Every station that will turn customers away in the next hours, the most lost trips first."""
     docks = np.maximum(bikes + free, 1)                 # docks that work right now
-    chance, _ = look_ahead(coming_hours(taken, now, 1), coming_hours(returned, now, 1), docks)
-    _, customers = look_ahead(coming_hours(taken, now, HOURS), coming_hours(returned, now, HOURS), docks)
+    chance = corrected(look_ahead(coming_hours(taken, now, 1), coming_hours(returned, now, 1), docks)[0])
+    customers = corrected(look_ahead(coming_hours(taken, now, HOURS), coming_hours(returned, now, HOURS), docks)[1])
     give_up = share_who_give_up(distances(stations), bikes)
     result = []
     for i, station in enumerate(stations):

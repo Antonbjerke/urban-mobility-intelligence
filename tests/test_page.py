@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from forecast import coming_hours, go_first, look_ahead
+from forecast import coming_hours, corrected, go_first, look_ahead
 
 RUN = """const Forecast = require("./docs/forecast.js");
 const { stations, now } = JSON.parse(require("fs").readFileSync(0));
@@ -32,7 +32,7 @@ def test_the_page_and_python_give_the_same_forecast(now):
                             capture_output=True, text=True, check=True)
     page = {s["station_id"]: s for s in json.loads(answer.stdout)}
 
-    chance, _ = look_ahead(coming_hours(taken, now, 1), coming_hours(returned, now, 1), bikes + free)
+    chance = corrected(look_ahead(coming_hours(taken, now, 1), coming_hours(returned, now, 1), bikes + free)[0])
     assert [page[i]["chance"] for i in range(n)] == pytest.approx([chance[i, bikes[i]] for i in range(n)])
     ranked = go_first(stations, bikes, free, taken, returned, now)
     assert len(ranked) == sum(s["bring"] > 0 for s in page.values()) > 10

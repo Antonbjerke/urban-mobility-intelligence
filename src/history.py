@@ -50,8 +50,8 @@ class History:
         return result
 
 
-def coming_sum(values, wait=0):
-    """The sum of the next three hours, for every row. wait: start this many rows later."""
+def coming_sum(values, wait=0, rows=HOURS * PER_HOUR):
+    """The sum of the next rows (three hours), for every row. wait: start this many rows later."""
     total = np.vstack([np.zeros(values.shape[1]), np.cumsum(values, axis=0)])
     start = np.minimum(np.arange(len(values)) + wait, len(values))
-    return total[np.minimum(start + HOURS * PER_HOUR, len(values))] - total[start]
+    return total[np.minimum(start + rows, len(values))] - total[start]

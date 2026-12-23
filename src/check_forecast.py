@@ -5,9 +5,11 @@
 Every whole hour of the collected weeks the forecast gets the number of bikes at that moment and nothing else from
 these weeks. One hour later the answer is known.
 
-1. Can the chance be trusted? When it says 70%, the station should be empty 7 times out of 10.
-2. Does it see new empty stations coming? The simplest guess, that nothing changes, never does.
-3. Does it help a van? Three lists of 20 stations are compared. The van needs half an hour to get there, so what
+1. How much has the calculation to be corrected? A station that still has bikes runs out less often than calculated.
+   The number is measured with one week hidden at a time. It should be about the same every time.
+2. Can the chance be trusted? When it says 70%, the station should be empty 7 times out of 10.
+3. Does it see new empty stations coming? The simplest guess, that nothing changes, never does.
+4. Does it help a van? Lists of 20 stations are compared. The van needs half an hour to get there, so what
    counts is how many of the trips that are lost in the three hours after that are lost at stations on the list.
 
 With scikit-learn installed (pip install scikit-learn) it is also compared with a machine-learning model.
@@ -19,12 +21,12 @@ import duckdb
 import numpy as np
 
 import config
-from forecast import HOURS, look_ahead
+from forecast import HOURS, STILL_HAS_BIKES, corrected, look_ahead
 from history import PER_HOUR, History, coming_sum
 
 LIST = 20                       # stations on a list
 FIRST_HOUR, LAST_HOUR = 5, 21   # when vans drive
-WARNING = 0.3                   # warn when the chance is at least this high
+WARNING = 0.2                   # warn when the chance is at least this high
 
 
 def ask_forecast(world, rows):
@@ -37,11 +39,18 @@ def ask_forecast(world, rows):
         if clock not in tables:
             hours = [np.array([normal[clock[0], (clock[1] + k) % 24] for k in range(HOURS)])
                      for normal in (world.taken, world.returned)]
-            tables[clock] = look_ahead(*(h[:1] for h in hours), world.docks)[0], look_ahead(*hours, world.docks)[1]
+            tables[clock] = (corrected(look_ahead(*(h[:1] for h in hours), world.docks)[0]),
+                             corrected(look_ahead(*hours, world.docks)[1]))
         empty, customers = tables[clock]
         chance[i] = empty[stations, world.bikes[t]]
         lost[i] = customers[stations, world.bikes[t]] * world.give_up[t]
     return chance, lost
+
+
+def right_correction(chance, empty_later, use):
+    """The number that makes the squared error of the chance as small as possible."""
+    calculated = chance[use] / STILL_HAS_BIKES
+    return (calculated * empty_later[use]).sum() / (calculated ** 2).sum()
 
 
 def usual(world, rows, values):
@@ -98,7 +107,14 @@ def check(database):
     def save(test, name, value):
         db.execute("INSERT INTO forecast_test VALUES (?, ?, ?)", [test, name, float(value)])
 
-    print("1. Can the chance be trusted?\n   the forecast says    it happened    number of forecasts")
+    has_bikes = known & ~empty_now
+    week = np.array([day.isocalendar().week for day in world.day[rows]])
+    print(f"1. Stations that still have bikes run out {right_correction(chance, empty_later, has_bikes):.2f} times as often as "
+          f"calculated. The forecast uses {STILL_HAS_BIKES}.\n   With one week hidden at a time:",
+          ", ".join(f"{right_correction(chance, empty_later, has_bikes & (week != w)[:, None]):.2f}" for w in np.unique(week)
+                    if (has_bikes & (week != w)[:, None] & (chance > 0)).any()))
+
+    print("\n2. Can the chance be trusted?\n   the forecast says    it happened    number of forecasts")
     for low in np.arange(0, 1, 0.1):
         group = known & (chance >= low) & (chance < low + 0.1 + (low > 0.85))
         if not group.any():
@@ -107,19 +123,22 @@ def check(database):
         save("trust", f"{says:.2f}", happened)
         print(f"{says:17.0%}{happened:15.0%}{group.sum():20,}")
 
-    has_bikes = known & ~empty_now
     warned, came = has_bikes & (chance >= WARNING), has_bikes & empty_later
     found, right = empty_later[warned].sum() / came.sum(), empty_later[warned].mean()
     save("warning", "found", found)
     save("warning", "right", right)
-    print(f"\n2. New empty stations: with a warning at {WARNING:.0%} it finds {found:.0%} of them, and {right:.0%} of the warnings are right."
+    print(f"\n3. New empty stations: with a warning at {WARNING:.0%} it finds {found:.0%} of them, and {right:.0%} of the warnings are right."
           "\n   'Nothing changes' finds 0%.")
 
     lost_after = coming_sum(world.lost, wait=PER_HOUR // 2)[rows]
+    coming, returning = (coming_sum(flow, rows=HOURS * PER_HOUR + PER_HOUR // 2)[rows] for flow in (world.customers, world.returns))
     lists = {"empty now, most customers first": empty_now * world.coming_customers[rows] * world.give_up[rows],
-             "the usual worst at this hour": usual(world, rows, lost_after), "the forecast": lost, "perfect, seen afterwards": lost_after}
-    print(f"\n3. Share of the lost trips that a list of {LIST} stations catches\n{'':36}weekday   weekend")
+             "the usual worst at this hour": usual(world, rows, lost_after),
+             "customers - returned - bikes now": np.maximum(coming - returning - world.bikes[rows], 0) * world.give_up[rows],
+             "the forecast": lost, "perfect, seen afterwards": lost_after}
+    print(f"\n4. Share of the lost trips that a list of {LIST} stations catches\n{'':36}weekday   weekend")
     for name, numbers in lists.items():
+        numbers = np.where(world.is_open[rows], numbers, -1)            # nobody drives to a closed station
         shares = []
         for weekend in (0, 1):
             driving = (world.weekend[rows] == weekend) & (world.hour[rows] >= FIRST_HOUR) & (world.hour[rows] <= LAST_HOUR)
@@ -131,7 +150,7 @@ def check(database):
     if errors:
         for name, value in zip(("nothing changes", "the forecast", "machine learning"), errors):
             save("error", name, value)
-        print("\n4. Average squared error of the chance in the last week, 0 is perfect: nothing changes {:.4f}, "
+        print("\n5. Average squared error of the chance in the last week, 0 is perfect: nothing changes {:.4f}, "
               "the forecast {:.4f}, machine learning {:.4f}".format(*errors))
     db.close()
 

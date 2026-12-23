@@ -59,7 +59,15 @@ def test_live_forecast_names_the_station_that_needs_bikes(database, monkeypatch,
     forecast.main(database)
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "London, Wednesday 08:00. 1 stations are empty now."
-    assert lines[4].split() == ["2", "100%", "10", "8", "Alpha", "Street,", "Soho"] and len(lines) == 5
+    # Ten customers are too many for two bikes. But a station that has bikes runs out 0.7 times as often as calculated.
+    assert lines[4].split() == ["2", "70%", "7", "8", "Alpha", "Street,", "Soho"] and len(lines) == 5
+
+
+def test_the_correction_is_measured_against_the_calculation():
+    # Calculated: 80% every time, and the forecast has multiplied it by 0.7. It happened 4 times out of 10, half as often as calculated.
+    chance, happened = np.full((1, 12), 0.8 * forecast.STILL_HAS_BIKES), np.arange(12)[None] < 4
+    use = np.arange(12)[None] < 10
+    assert check_forecast.right_correction(chance, happened, use) == pytest.approx(0.5)
 
 
 def test_the_next_three_hours_start_when_the_van_is_there():
