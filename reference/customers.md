@@ -55,20 +55,22 @@ Fewer customers go on than the Paris rate assumes, and the distance matters less
 - If only the nearest station counts, 27% go on and the loss is about 6,500.
 - If the distance did not matter at all, the total would be about the same, but only 10 of the 20 worst stations would stay among the 20 worst, and Waterloo Station 3 would be number one. So the total is safer than the order of the stations.
 
-## How large must a trial with signs be?
+## How large must a trial be?
 
-A sign that points to the nearest bike could get more customers to go on. The obvious trial is to put signs at some stations, leave similar ones without, let the signs change place after half the time, and compare how many customers go on. Before recommending that, I played it 1,000 times on the collected weeks. There were no signs, so every difference it finds is chance.
+Pointing to the nearest bike could get more customers to go on. The obvious trial is to put signs at some stations, leave similar ones without, let the signs change place after half the time, and count the hires at the station that each sign points to. Before recommending that, I played it 1,000 times on the collected weeks. There were no signs, so every difference it finds is chance.
 
-| Trial | How many more customers must go on before it can be seen |
+| Trial on the street | How many more customers must go on before it can be seen |
 |---|---|
-| 20 stations, 4 weeks | 69 percentage points |
-| 80 stations, 8 weeks | 33 percentage points |
-| 240 stations, 12 weeks | 22 percentage points |
+| 20 stations, 4 weeks | 24 percentage points |
+| 80 stations, 8 weeks | 12 percentage points |
+| 240 stations, 12 weeks | 8 percentage points |
 | **If a sign gets 1 in 10 of those who give up** | **6 percentage points** |
 
 "Seen" means that a real effect is found four times out of five, with a false alarm one time out of twenty.
 
-So the trial would probably find nothing, even if the signs worked. The effect has to be counted directly instead. With a QR code on the sign, every scan is a customer who stood at an empty station, and TfL can see how many hires follow at the station on the sign within ten minutes.
+So even the largest trial would probably find nothing, also if the signs work. Other customers come and go at the same stations all the time, and they hide the effect.
+
+In TfL's app every customer is seen. Show the nearest bike to a random half of the customers who open an empty station, show the other half what they see today, and count how many in each half hire a bike within ten minutes. Then about 1,200 customers in each half are enough.
 
 ## Why the Paris rate is still used
 
