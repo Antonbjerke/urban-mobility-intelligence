@@ -175,8 +175,8 @@ text('lost', () => about(T().lost)); text('low', () => about(T().low)); text('hi
 text('onein', () => num(T().trips / T().lost)); text('value', () => '£' + about(T().gbp));
 text('walkable', () => Math.round((1 - T().low / T().lost) * 100) + '%');
 text('besthour', () => gbp(rows('best_van')[0].per_hour)); const signTrips = () => (T().lost - T().low) / 10;      // one in ten of the customers who give up although there is a bike within 300 m
-text('signtrips', () => about(signTrips())); text('signyear', () => num(Math.round(signTrips() * TRIP * 52 / 1000) * 1000));
-text('vansave', () => between(-tested('stay at home', 'weekday').most, -tested('stay at home', 'weekday').least), () => 'rule=stay at home&day_type=weekday'); text('movemost', () => num(tested('ten bikes already', 'weekday').most), () => 'rule=ten bikes already&day_type=weekday');
+text('signtrips', () => about(signTrips())); text('signvalue', () => about(signTrips() * TRIP));
+text('vansave', () => about(-tested('stay at home', 'weekday').most), () => 'rule=stay at home&day_type=weekday');
 text('period', () => { const day = (t, f) => d3.utcFormat(f)(new Date(t)); return `${day(T().first_day, '%-d %B')} to ${day(T().last_day, '%-d %B %Y')}`; });
 dash.draw('areapick', (sel) => {
   const b = rows('boroughs'); sel.replaceChildren(new Option('All areas', ''), ...(b ? [...b].sort((x, y) => d3.ascending(x.borough, y.borough)).map((x) => new Option(x.borough)) : []));
@@ -328,7 +328,7 @@ const vansToday = (day) => rows('vans_today').find((r) => r.day_type === day);
 const tested = (rule, day) => rows('van_test').find((r) => r.rule === rule && r.day_type === day);       // trips a day compared with today, counted in two ways
 const between = (a, b) => `${about(a)} to ${about(b)}`;
 const habits = () => { const h = rows('van_habits'); return h && h.filter((r) => r.day_type === P().day); };
-text('todayline', () => { const t = tested('stay at home', P().day); return `TfL’s vans save about ${between(-t.most, -t.least)} trips a ${dayName(P().day)}`; });
+text('todayline', () => { const t = tested('stay at home', P().day); return `TfL’s vans save at least ${about(-t.most)} trips a ${dayName(P().day)}`; });
 text('tstops', () => num(vansToday(P().day).stops)); text('tbikes', () => about(vansToday(P().day).bikes)); text('tneeded', () => pct(100 * vansToday(P().day).needed)); text('tenough', () => pct(100 * vansToday(P().day).enough));
 text('tstops1', () => num(vansToday('weekday').stops)); text('tstops2', () => num(vansToday('weekend').stops));
 text('tdays', () => plural(vansToday(P().day).days, dayName(P().day)));
@@ -336,7 +336,7 @@ dash.draw('choices', (el) => {
   if (!rows('van_test')) { el.replaceChildren(); return; }
   const day = P().day, row = (words, note, trips) => { const tr = document.createElement('tr'), td = make('td', '', words); td.append(make('span', 'bk-sub', note)); tr.append(td, make('td', 'n', trips)); return tr; };
   const says = (t) => (t.most < 0 ? `${between(-t.most, -t.least)} fewer` : `${num(Math.max(0, t.least))} to ${num(t.most)} more`), stay = tested('stay at home', day), ten = tested('ten bikes already', day), all = tested('follow the forecast', day);
-  el.replaceChildren(row('there were no vans?', 'No bikes left, and none collected', says(stay)),
+  el.replaceChildren(row('there were no vans?', 'No bikes dropped off, and none collected', `at least ${about(-stay.most)} fewer`),
     row('they left no bikes where there are ten?', `${num(ten.moved)} stops would move to a station within 2 km`, says(ten)),
     row('the forecast chose every stop?', `${num(all.moved)} of ${num(all.stops)} stops would move`, says(all)));
 });
@@ -455,13 +455,14 @@ dash.draw('livemap', (el) => {
 dash.draw('liverows', (el) => {
   const l = goFirst(); if (!l) { el.replaceChildren(); return; }
   if (!l.length) { const tr = document.createElement('tr'), td = make('td', '', 'No station needs more bikes in the next three hours.'); td.colSpan = 4; tr.append(td); el.replaceChildren(tr); return; }
+  const until = londonTime(new Date(live.read + 3 * 3600000)).text.split(' ')[1];
   el.replaceChildren(...l.slice(0, P().nl).map((s, i) => {
-    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = s.station_id; n.append(button('bk-link', s.name, () => goStation(s.station_id)), make('span', 'bk-sub', `${i + 1}. About ${few(s.lost)} trips lost`));
+    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = s.station_id; n.append(button('bk-link', s.name, () => goStation(s.station_id)), make('span', 'bk-sub', `${i + 1}. About ${few(s.lost)} trips lost before ${until}`));
     tr.append(n, make('td', 'n', num(s.bikes)), make('td', 'n', pct(100 * s.chance)), make('td', 'n', num(s.bring))); return tr;
   }));
 });
 const trust = (test, name) => pct(100 * rows('forecast_test').find((r) => r.test === test && r.name === name).value);
-text('ftrust35', () => trust('trust', '0.35')); text('ftrust', () => trust('trust', '0.75'));
+text('ftrust25', () => trust('trust', '0.25')); text('ftrust54', () => trust('trust', '0.54'));
 text('flist', () => trust('list weekday', 'the forecast')); text('fempty', () => trust('list weekday', 'empty now, most customers first')); text('fsum', () => trust('list weekday', 'customers - returned - bikes now')); text('fperfect', () => trust('list weekday', 'perfect, seen afterwards'));
 
 // ---------- areas
@@ -526,7 +527,7 @@ text('sadvice', () => {
   if (s.trips_week === 0 || s.lost < 1) return '';
   if (sign) advice.push(`try a sign to ${sign.o.name}, ${num(sign.m)} m away. From ${hh(sign.from)} to ${hh(sign.from + 3)} on ${sign.day}s it has bikes ${pct(sign.has)} of the time.`);
   if (need) advice.push(`${sign ? 'Or bring' : 'bring'} ${plural(need.bikes, 'bike')} before ${hh(need.from_hour)} on ${need.day_type}s.`);
-  if (need && s.taken_away >= need.bikes) advice.push(`TfL’s vans took away about ${num(s.taken_away)} bikes a weekday here in 2025, so look at their rounds first.`);
+  if (need && s.taken_away >= need.bikes) advice.push(`TfL’s vans took away about ${num(s.taken_away)} bikes a weekday here in 2025. Ask the drivers when, and why.`);
   return advice.length ? 'What to do: ' + advice.join(' ') : '';
 });
 // The three stations where a sign could win back most: the loss, minus what is left if everyone walks up to 300 metres.

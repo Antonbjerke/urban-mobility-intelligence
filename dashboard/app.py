@@ -97,7 +97,7 @@ with overview:
     b.metric("Trips lost per week", f"about {about(total.lost)}")
     c.metric("Value per week", f"about £{about(total.pounds)}")
 
-    st.subheader("Refill these stations first")
+    st.subheader("If a van has time to spare, refill these first")
     day_type = "weekday" if st.radio("Day", ["Weekdays", "Weekends"], horizontal=True,
                                      label_visibility="collapsed") == "Weekdays" else "weekend"
     st.dataframe(
