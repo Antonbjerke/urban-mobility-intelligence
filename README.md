@@ -96,7 +96,7 @@ The middle estimate rests on a study from another city, so I asked the collected
 | As many stations 700 to 1,200 metres away | 11% | 2% | 5% |
 | **Customers who go on** (around minus far away) | 14% | 54% | **43%** |
 
-So customers do go on, roughly 4 in 10 (95% interval 33 to 52%). The middle estimate assumes 55%, so the true loss is probably higher than 4,100: with 43% it is about 5,000 trips a week (4,300 to 6,000). The distance also matters less than in Paris, so the total is safer than the order of the stations.
+So customers do go on, roughly 4 in 10 (95% interval 33 to 52%). It is not just that the area is busy: when a station loses bikes just as fast but does not run out, the stations around lend out only 4% more. The middle estimate assumes 55%, so the true loss is probably higher than 4,100: with 43% it is about 5,000 trips a week (4,300 to 6,000). The distance also matters less than in Paris, so the total is safer than the order of the stations.
 
 [How it was measured, why the Paris rate is still used, and what I changed on the way](reference/customers.md)
 

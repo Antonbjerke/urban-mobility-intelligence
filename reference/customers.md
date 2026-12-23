@@ -36,7 +36,9 @@ Only moments when A is the only empty station nearby are used. Otherwise B also 
 | 350 to 450 metres | 1.8 |
 | Beyond 450 metres | 0 |
 
-**Nothing happens when nobody can react.** The demo data replays old journeys, so nobody in it can see that a station is empty. There the same script finds 6%, with an interval from -5 to 16%.
+**It is not just a busy area.** If the whole area is busy when a station runs out, the others lend out more bikes anyway. So the same is measured at moments when a station lost bikes just as fast in the last half hour, at the same time of day, but still had at least five left. Then the stations around lend out only 4% more (-2 to 10%), not 54%.
+
+The script was also run on the demo data, which replays old journeys, so nobody in it can react to an empty station. Two runs found 6% and 10%, and zero is inside both intervals.
 
 ## What it means for the estimate
 
