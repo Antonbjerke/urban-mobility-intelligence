@@ -45,7 +45,7 @@ lost_hour: one row per station, day type and hour. Join station_summary on stati
 
 refill_list: the worst three hours per station and day type, most lost trips first.
   priority, day_type, station_id, name, borough, zone, from_hour, to_hour, empty_share,
-  lost_trips (average per day in those hours), bikes_to_bring
+  lost_trips (average per day in those hours), bikes_to_bring (enough on four days out of five, at most 20 = one van)
 
 trips_day: journeys per station and day, from TfL's journey files (16 November to 15 December 2025).
   station_id, day (DATE), trips, ebike_trips
@@ -160,10 +160,11 @@ def numbers_in(text):
     return [(float(n.replace(",", "")), len(n.partition(".")[2])) for n in found]
 
 
-def only_known_numbers(sentence, table):
+def only_known_numbers(sentence, table, row_count=None):
     """True if every number in the sentence is in the table (rounding allowed).
     Numbers from the question do not count: the question may be wrong."""
-    known = [len(table)] if len(table) < MAX_ROWS else []
+    row_count = row_count or len(table)
+    known = [row_count] if row_count < MAX_ROWS else []
     for cell in table.to_numpy().ravel():
         if isinstance(cell, str):
             known += [value for value, _ in numbers_in(cell)]      # 'Waterloo Station 3'
@@ -176,6 +177,23 @@ def only_known_numbers(sentence, table):
                 known += [value for value, _ in numbers_in(str(cell))]
     return all(any(round(k, decimals) == value for k in known)
                for value, decimals in numbers_in(sentence))
+
+
+def right_number_for_each_name(sentence, table, names):
+    """True if no station or area gets another one's number: what comes after a name has to be in a row with that name.
+    'Westminster loses about 990 trips and Camden 250' is fine, the other way around is not."""
+    known, rows = set(names), {}
+    for number, row in enumerate(table.itertuples(index=False)):
+        for cell in row:
+            if isinstance(cell, str) and cell in known:
+                rows.setdefault(cell.split(",")[0], []).append(number)       # 'Exhibition Road, Knightsbridge'
+    if not rows:
+        return True
+    longest_first = "|".join(re.escape(name) for name in sorted(rows, key=len, reverse=True))
+    found = list(re.finditer(rf"\b({longest_first})\b", sentence))
+    ends = [match.start() for match in found[1:]] + [len(sentence)]
+    return all(only_known_numbers(sentence[match.end():end], table.iloc[rows[match[1]]], len(table))
+               for match, end in zip(found, ends))
 
 
 def only_known_names(sentence, question, table, names):
@@ -203,7 +221,7 @@ def explain(question, table, names, model=None):
     content = f"Question: {question}\n\nResult:\n{table.head(20).to_csv(index=False)[:4000]}{cut}"
     sentence = model([{"role": "user", "content": content}])
     trusted = (not NOT_ALLOWED.search(sentence) and only_known_numbers(sentence, table)
-               and only_known_names(sentence, question, table, names))
+               and only_known_names(sentence, question, table, names) and right_number_for_each_name(sentence, table, names))
     return sentence if trusted else None
 
 

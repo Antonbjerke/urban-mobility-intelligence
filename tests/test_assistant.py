@@ -59,6 +59,24 @@ def test_plain_answer_is_only_shown_if_it_matches_the_result(sentence, shown):
     assert answer == (sentence if shown else None)
 
 
+AREAS = pd.DataFrame({"borough": ["Westminster", "Camden"], "lost_trips_week": [989.2, 250.4]})
+ROADS = pd.DataFrame({"name": ["Waterloo Station 3, Waterloo", "Waterloo Station 1, Waterloo"], "lost": [21.6, 9.8], "worst_hour": [9, 8]})
+
+
+@pytest.mark.parametrize("table, sentence, shown", [
+    (AREAS, "Westminster loses about 989 trips a week and Camden about 250.", True),
+    (AREAS, "Camden loses about 989 trips a week and Westminster about 250.", False),
+    (AREAS, "No, Camden loses about 250 trips a week, while Westminster loses about 989.", True),
+    (AREAS, "Of the 2 areas, Camden loses 989.", False),
+    (ROADS, "Waterloo Station 3 loses about 22 trips a week, and the worst hour is 09:00.", True),
+    (ROADS, "Waterloo Station 1 loses about 22 trips a week.", False),
+    (ROADS, "Waterloo Station 1, Waterloo loses about 10 trips a week and is worst at 09:00.", False),
+])
+def test_no_name_gets_another_ones_number(table, sentence, shown):
+    names = ["Westminster", "Camden", "Waterloo Station 3, Waterloo", "Waterloo Station 1, Waterloo"]
+    assert ask.explain("Why does Camden lose more than Westminster?", table, names, model=lambda messages: sentence) == (sentence if shown else None)
+
+
 def test_assistant_must_read_from_the_data(database):
     with pytest.raises(ValueError):
         ask.run_sql("SELECT 50000 AS lost_trips", database)
