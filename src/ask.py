@@ -26,7 +26,7 @@ TIMEOUT_SECONDS = 20
 SCHEMA = """
 station_summary: one row per docking station. 'week' = a normal week of 7 days.
   station_id, name, borough, zone ('central','inner','outer'), docks,
-  trips_week (trips that normally start here),
+  trips_week (trips that normally start here; 0 = no journeys last year, so the loss is unknown),
   lost_trips_week (the likely number of trips lost because the station was empty),
   lost_trips_week_low (if everyone walks to a bike within 300 m), lost_trips_week_high (if everyone gives up),
   lost_gbp_week (value of lost_trips_week in GBP, at TfL's average income per trip),
@@ -61,6 +61,7 @@ Rules:
 - Use only the tables and columns above.
 - Match names loosely: name ILIKE '%soho%'.
 - Always include the name of the station or borough, and round to at most 1 decimal.
+- If the question is about the loss at one station, include trips_week.
 - If the question claims something that may be wrong, select the true value instead of repeating the claim.
 - If the question cannot be answered from these tables, answer exactly: CANNOT_ANSWER
 """
@@ -71,7 +72,7 @@ SUMMARY_INSTRUCTIONS = """You explain a query result to a manager who is not tec
 - At most two short sentences in plain English. Answer the question first.
 - Use only numbers that are in the table. Do not calculate new ones.
 - Write numbers with digits, and round to whole trips and whole pounds. Write hours as 08:00.
-- Lost trips and their value are estimates: write 'about'.
+- Lost trips and their value are estimates: write 'about'. If trips_week is 0 the loss is unknown, not zero.
 - If the question claims something that the table does not show, say so.
 - No column names, no SQL, no markdown, no links.
 """
