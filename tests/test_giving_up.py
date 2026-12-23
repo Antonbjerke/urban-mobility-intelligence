@@ -6,10 +6,11 @@ import pytest
 from check_giving_up import AFTER, BEFORE, share
 
 
-def london(far_away_is_busy=False, twin=False):
+def london(far_away_is_busy=False, twin=False, busy_area=False):
     """24 customers normally come to A between 8 and 9: two every five minutes. A has bikes on seven normal weekdays, but on
     Wednesday 2 December it is empty from 8:30. One bike normally leaves B, 200 metres away, every five minutes. When A is
     empty it is two: half of A's customers went on to B. C is 900 metres away, too far to walk to.
+    On Thursday A loses bikes just as fast but does not run out. In a busy area B lends out one more bike then too.
     A twin is a copy of A at the same address."""
     db = duckdb.connect()
     build_database.set_variables(db, "2026-12-01", "2026-12-31")
@@ -23,8 +24,10 @@ def london(far_away_is_busy=False, twin=False):
     db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 40, NULL, 'Test', 'central')", stations)
     for step in range(12):
         since_empty = max(0, step - 6)
-        normal = [(day, 10, 39 - step, 39) for day in (3, 4, 7, 8, 9, 10, 11)]
-        for day, a, b, c in [(2, 0 if step >= 6 else 10, 39 - step - since_empty, 39 - since_empty * far_away_is_busy)] + normal:
+        fast = min(6, max(0, 2 * (step - 3)))       # A loses six bikes between 8:15 and 8:30
+        normal = [(day, 20, 39 - step, 39) for day in (4, 7, 8, 9, 10, 11)]
+        for day, a, b, c in [(2, 6 - fast, 39 - step - since_empty, 39 - since_empty * far_away_is_busy),
+                             (3, 20 - fast, 39 - step - since_empty * busy_area, 39)] + normal:
             db.executemany("INSERT INTO station_status VALUES (?, ?, 40, ?, 0, 40)",
                            [(station, f"2026-12-{day:02d} 08:{5 * step:02d}", bikes) for station, bikes in ((1, a), (2, b), (3, c), (4, a))])
     db.execute(build_database.read_sql("04_summary.sql").split("-- 14. DAILY TRIPS")[0])
@@ -50,6 +53,12 @@ def test_a_busy_day_everywhere_does_not_count_as_going_on():
     db = london(far_away_is_busy=True)
     assert share(db, "around") == pytest.approx(0.5)
     assert share(db) == pytest.approx(0, abs=0.05)
+
+
+def test_a_station_that_is_just_as_busy_but_does_not_run_out():
+    as_busy = {"when": "TRUE", "table": "as_busy"}
+    assert share(london(), **as_busy) == pytest.approx(0)
+    assert share(london(busy_area=True), **as_busy) == pytest.approx(0.5, abs=0.1)
 
 
 def test_two_empty_stations_at_the_same_time_are_left_out():

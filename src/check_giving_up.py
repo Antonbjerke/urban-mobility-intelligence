@@ -16,9 +16,11 @@ Nobody knows which station a customer goes on to, so there are two answers:
 
 Only moments when A is the only empty station nearby are used. Otherwise B also gets other stations' customers.
 
-Three things show if the answer can be trusted:
+Four things show if the answer can be trusted:
   * time:  the extra bikes should start when A becomes empty, not before
   * place: the closer a station is to A, the more extra bikes it should lend out
+  * busy:  when A loses bikes just as fast but does not run out, there should be no extra bikes.
+           Otherwise the whole area is just busy
   * demo:  python src/check_giving_up.py data/demo.duckdb should give about 0%. The demo replays old journeys,
            so nobody in it can react to an empty station
 
@@ -37,17 +39,19 @@ import config
 WALK = 515                  # metres: beyond this the estimate assumes that everyone gives up
 FAR = (700, 1200)           # metres: too far to walk to
 MIN_CUSTOMERS = 2           # only hours when at least two customers normally come to A
+BIKES_LEFT = 5              # with this many bikes, nobody has a reason to go to another station
 MARGIN = 0.15               # how far the Paris rate may be from our own answers
 SEEN = 0.81                 # share of all journeys that can be seen as bikes leaving between two snapshots.
                             # Measured on the demo data, which replays real journeys
 EMPTY = "minutes > 0"                           # minutes since A became empty, negative: until it does
 BEFORE = "minutes BETWEEN -30 AND -1"
 AFTER = "minutes BETWEEN 1 AND 30"
+AS_BUSY = f"bikes >= {BIKES_LEFT} AND fell >= 1 AND COALESCE(minutes, -9999) < -30"      # A loses bikes, but does not run out
 WENT_ON = "around - far_away"
 
 
 def prepare(db):
-    """One row per moment when a station A is empty, or will be within half an hour."""
+    """One row per moment when a station A is empty, will be within half an hour, or is busy with bikes left."""
     db.execute("""
         CREATE OR REPLACE TEMP TABLE steps AS       -- from one snapshot to the next
         SELECT station_id, ts_utc, ts_london::DATE AS day, day_type, hour, state, bikes,
@@ -89,16 +93,22 @@ def prepare(db):
         FROM b JOIN normal USING (station_id, day_type, hour)""")
     db.execute(f"""
         CREATE OR REPLACE TEMP TABLE others AS      -- every station B with a bike, near A or far away
-        SELECT p.a, x.ts_utc, x.day, x.minutes, d.trips_out / 12 AS customers, p.metres, e.extra,
+        WITH x AS (
+            SELECT *, SUM(bikes_out) OVER (PARTITION BY station_id ORDER BY ts_utc RANGE BETWEEN
+                       INTERVAL 30 MINUTES PRECEDING AND INTERVAL 1 MINUTE PRECEDING) AS fell   -- lost in the last half hour
+            FROM steps
+        )
+        SELECT p.a, x.ts_utc, x.day, x.day_type, x.hour, x.minutes, x.bikes, x.fell,
+               d.trips_out / 12 AS customers, p.metres, e.extra,
                e.empties - (x.state = 'EMPTY' AND p.metres <= {WALK})::INT AS other_empties     -- not counting A itself
-        FROM steps x
+        FROM x
         JOIN demand_hour d USING (station_id, day_type, hour)
         JOIN pairs p ON p.a = x.station_id
         JOIN extra e ON e.station_id = p.b AND e.ts_utc = x.ts_utc
-        WHERE x.minutes >= -30 AND d.trips_out >= {MIN_CUSTOMERS}""")
+        WHERE d.trips_out >= {MIN_CUSTOMERS} AND (x.minutes >= -30 OR {AS_BUSY})""")
     db.execute(f"""
         CREATE OR REPLACE TEMP TABLE moments AS
-        SELECT a, ts_utc, day, minutes, customers,
+        SELECT a, ts_utc, day, day_type, hour, minutes, bikes, LEAST(fell, 6) AS fell, customers,
                MIN(metres) AS metres,                                   -- to the nearest station with a bike
                arg_min(extra, metres) AS nearest,
                COUNT(*) FILTER (metres <= {WALK}) AS stations,
@@ -108,17 +118,26 @@ def prepare(db):
         FROM others
         GROUP BY ALL
         HAVING MIN(metres) <= {WALK} AND MAX(other_empties) FILTER (metres <= {WALK}) <= 0 AND far_away IS NOT NULL""")
+    db.execute(f"""
+        CREATE OR REPLACE TEMP TABLE as_busy AS     -- weighted: the same hours and the same number of lost bikes as when A runs out
+        WITH weights AS (
+            SELECT day_type, hour, fell, SUM(customers) FILTER ({AFTER}) / SUM(customers) FILTER ({AS_BUSY}) AS weight
+            FROM moments GROUP BY ALL
+        )
+        SELECT day, around * weight AS around, far_away * weight AS far_away, customers * weight AS customers
+        FROM moments JOIN weights USING (day_type, hour, fell)
+        WHERE {AS_BUSY} AND weight > 0""")
 
 
-def share(db, what=WENT_ON, when=EMPTY, demand=1.0):
+def share(db, what=WENT_ON, when=EMPTY, demand=1.0, table="moments"):
     """Extra bikes divided by the customers of A. demand: customers now, compared with last year."""
-    answer = db.execute(f"SELECT SUM({what}) / SUM(customers) FROM moments WHERE {when}").fetchone()[0]
+    answer = db.execute(f"SELECT SUM({what}) / SUM(customers) FROM {table} WHERE {when}").fetchone()[0]
     return (answer or 0.0) / demand
 
 
-def interval(db, what=WENT_ON, when=EMPTY, demand=1.0):
+def interval(db, what=WENT_ON, when=EMPTY, demand=1.0, table="moments"):
     """95% interval: the same calculation on days drawn at random from the days we have."""
-    days = np.array(db.execute(f"SELECT SUM({what}), SUM(customers) FROM moments WHERE {when} GROUP BY day ORDER BY day").fetchall())
+    days = np.array(db.execute(f"SELECT SUM({what}), SUM(customers) FROM {table} WHERE {when} GROUP BY day ORDER BY day").fetchall())
     drawn = days[np.random.default_rng(1).integers(0, len(days), (5000, len(days)))].sum(axis=1)
     return np.quantile(drawn[:, 0] / drawn[:, 1] / demand, [0.025, 0.975])
 
@@ -164,6 +183,9 @@ def check(database):
         print(f"{name:34}{before:>18}{after:>18}{always:>15}")
     print(f"{'95% interval':34}" + "".join(f"{' to '.join(map(percent, interval(db, when=when, demand=demand))):>{width}}"
                                           for when, width in ((BEFORE, 18), (AFTER, 18), (EMPTY, 15))))
+    busy = {"when": "TRUE", "demand": demand, "table": "as_busy"}
+    print(f"{f'just as busy, {BIKES_LEFT} bikes or more left':34}{'':18}{percent(share(db, **busy)):>18}"
+          f"   ({' to '.join(map(percent, interval(db, **busy)))})")
 
     print("\nWhich stations lend out more while A is empty? Extra bikes per station in 100 periods of five minutes")
     for low, high in ((0, 150), (150, 250), (250, 350), (350, 450), (450, 515), (515, 700), FAR):
