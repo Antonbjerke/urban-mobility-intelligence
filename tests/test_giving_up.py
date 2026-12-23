@@ -1,4 +1,6 @@
 """Do customers go on to the next station? A tiny London where the answer is known in advance."""
+import random
+
 import build_database
 import check_giving_up
 import duckdb
@@ -69,3 +71,26 @@ def test_two_empty_stations_at_the_same_time_are_left_out():
 @pytest.mark.parametrize("nearest, around, stays", [(0.3, 0.6, True), (0.36, 0.2, True), (0.6, 0.64, True), (0.34, 0.2, False), (0.66, 0.9, False)])
 def test_the_rule_that_was_decided_in_advance(nearest, around, stays):
     assert check_giving_up.paris_rate_stays(0.5, nearest, around) == stays
+
+
+def smallest_effect(went_on, weeks=4):
+    """went_on(station, day): how many of ten customers go on, although there are no signs. Four stations, 14 days."""
+    db = duckdb.connect()
+    db.execute("CREATE TABLE moments (a INTEGER, day INTEGER, minutes INTEGER, metres INTEGER, around DOUBLE, far_away DOUBLE, customers DOUBLE)")
+    db.executemany("INSERT INTO moments VALUES (?, ?, 5, 200, ?, 0, 10)", [(a, day, went_on(a, day)) for a in range(4) for day in range(14)])
+    db.execute("INSERT INTO moments VALUES (9, 1, 5, 400, 9999, 0, 9999), (9, 1, -5, 200, 9999, 0, 9999)")       # too far away, not empty yet
+    return check_giving_up.smallest_effect(db, 4, weeks)
+
+
+def test_a_trial_that_swaps_the_signs_is_not_fooled_by_good_stations_or_good_days():
+    assert smallest_effect(lambda a, day: 2 * a) == pytest.approx(0)
+    assert smallest_effect(lambda a, day: day % 5) == pytest.approx(0)
+
+
+def test_how_large_an_effect_must_be_to_be_seen():
+    # All ten customers go on, or nobody does: a coin toss for every station and day. In four weeks both groups have 4 x 14 of
+    # them, so the difference has a standard deviation of the square root of 2 x 0.25 / 56. Four times as long: half of it.
+    chance = random.Random(1)
+    coin = {(a, day): 10 * chance.randint(0, 1) for a in range(4) for day in range(14)}
+    assert smallest_effect(lambda a, day: coin[a, day]) == pytest.approx(2.8 * (0.5 / 56) ** 0.5, rel=0.15)
+    assert smallest_effect(lambda a, day: coin[a, day], weeks=16) == pytest.approx(2.8 * (0.5 / 224) ** 0.5, rel=0.15)

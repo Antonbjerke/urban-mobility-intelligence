@@ -27,6 +27,8 @@ Four things show if the answer can be trusted:
 Decided before the answer was known: if the Paris rate is between the two answers, or within 15 percentage points of
 one of them, it stays. Otherwise the estimate of lost trips has to use our own answer, the one closest to the Paris rate.
 
+Last, it asks how large a street trial with signs has to be before this method can see that the signs help.
+
 It needs the full database, with every snapshot.
 """
 import sys
@@ -41,6 +43,7 @@ FAR = (700, 1200)           # metres: too far to walk to
 MIN_CUSTOMERS = 2           # only hours when at least two customers normally come to A
 BIKES_LEFT = 5              # with this many bikes, nobody has a reason to go to another station
 MARGIN = 0.15               # how far the Paris rate may be from our own answers
+SIGN = 300                  # metres: a sign only helps if there is a bike this close
 SEEN = 0.81                 # share of all journeys that can be seen as bikes leaving between two snapshots.
                             # Measured on the demo data, which replays real journeys
 EMPTY = "minutes > 0"                           # minutes since A became empty, negative: until it does
@@ -161,6 +164,30 @@ def paris_rate_stays(paris, nearest, around):
     return min(nearest, around) - MARGIN <= paris <= max(nearest, around) + MARGIN
 
 
+def smallest_effect(db, stations, weeks, demand=1.0, trials=1000):
+    """How many more customers must a sign get to go on, before a street trial can see it? As a share of all who meet
+    an empty station.
+
+    The trial: stations in pairs, one of each pair gets a sign, and after half the time the signs change place.
+    It is played many times with the collected days. There were no signs, so every difference it finds is chance."""
+    found = db.execute(f"SELECT a, day, SUM({WENT_ON}) AS went_on, SUM(customers) AS customers FROM moments "
+                       f"WHERE {EMPTY} AND metres <= {SIGN} GROUP BY a, day").fetchnumpy()
+    names, station = np.unique(found["a"], return_inverse=True)
+    days, day = np.unique(found["day"], return_inverse=True)
+    went_on, customers = np.zeros((2, len(names), len(days)))
+    went_on[station, day], customers[station, day] = found["went_on"], found["customers"]
+    pairs = np.argsort(-customers.sum(axis=1))[:stations].reshape(-1, 2)        # the stations with most customers
+    rng = np.random.default_rng(1)
+    differences = []
+    for _ in range(trials):
+        sign_first, sign_later = rng.permuted(pairs, axis=1).T
+        half_1, half_2 = rng.integers(0, len(days), (2, weeks * 7 // 2))
+        with_sign, without = (sum(went_on[np.ix_(*place)].sum() for place in places) / sum(customers[np.ix_(*place)].sum() for place in places)
+                              for places in ([(sign_first, half_1), (sign_later, half_2)], [(sign_later, half_1), (sign_first, half_2)]))
+        differences.append(with_sign - without)
+    return 2.8 * np.std(differences) / demand       # 2.8: a real effect is found 4 times out of 5, and chance fools us 1 time out of 20
+
+
 def percent(share):
     return f"{round(share, 2) + 0:.0%}"             # + 0 turns -0% into 0%
 
@@ -200,6 +227,13 @@ def check(database):
         when = f"{EMPTY} AND metres > {low} AND metres <= {high}"
         print(f"{f'{low} to {high} metres' if low or high < WALK else 'all':34}{percent(share(db, 'nearest', when, demand)):>18}"
               f"{percent(share(db, WENT_ON, when, demand)):>18}{percent(paris_rate(db, when)):>15}")
+
+    print("\nA street trial with signs: how many more customers must go on, before it can be seen?")
+    for stations, weeks in ((20, 4), (80, 8), (240, 12)):
+        print(f"{f'{stations} stations, {weeks} weeks':34}{percent(smallest_effect(db, stations, weeks, demand)):>18}")
+    give_up = 1 - share(db, demand=demand)
+    print(f"{'if 1 in 10 of those who give up':34}{percent(give_up / 10):>18}")
+
     stays = paris_rate_stays(paris_rate(db), share(db, "nearest", demand=demand), share(db, demand=demand))
     print("\nThe Paris rate stays." if stays else "\nThe estimate of lost trips has to use our own answer.")
     db.close()
