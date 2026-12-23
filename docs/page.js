@@ -2,7 +2,6 @@
 (() => {
 const TRIP = 9.6 / 9.0;      // pounds per trip: TfL's cycle hire income divided by its hires, 2025/26
 const DRIVER = 20;           // pounds per hour: London Living Wage plus tax, pension and holiday
-const SPEED = 15;            // km per hour in London traffic, the same as in src/refill_plan.py
 const gbp = (v, d = 0) => '£' + d3.format(`,.${d}f`)(v);
 const num = d3.format(',.0f'), one = d3.format(',.1f');
 const few = (v) => (v < 0.05 ? '0' : v < 10 ? one(v) : num(v));                                  // 0.4, 3.1, 24
@@ -68,6 +67,11 @@ dash.calc('plan_sum', {
   },
 });
 
+dash.calc('best_van', {
+  title: 'Best extra van', description: 'The highest tested value per hour of any single van and shift.', inputs: ['plan_test'],
+  fn: (tests) => [{ per_hour: Math.max(0, ...tests.map((r) => (r.won - r.lost_at_source) * 9.6 / 9.0 / 6)) }],
+});
+
 // ---------- navigation
 const TABS = ['map', 'now', 'vans', 'areas', 'station', 'whatif'].filter((t) => document.getElementById(t));
 let live = { status: 'none' };        // what TfL's live feed said the last time it was read
@@ -81,6 +85,8 @@ function open(tab, link = true) {
   if (link) dash.setLink(tab);
 }
 const on = (sel, type, fn) => document.querySelectorAll(sel).forEach((e) => e.addEventListener(type, fn));
+// The frame around the chosen button is for the keyboard. After a click it is only in the way.
+for (const [type, mouse] of [['pointerdown', true], ['keydown', false]]) document.addEventListener(type, () => document.querySelectorAll('.bk').forEach((e) => e.classList.toggle('bk-mouse', mouse)), true);
 on('.bk-tabs [data-tab]', 'click', (e) => open(e.currentTarget.dataset.tab));
 const toTop = () => document.querySelectorAll('.bk-tabs').forEach((t) => t.scrollIntoView({ block: 'start' }));
 function goStation(id) { dash.setParams({ station: String(id), find: '' }); open('station'); toTop(); }
@@ -170,8 +176,9 @@ const T = () => rows('totals')[0];
 text('lost', () => about(T().lost)); text('low', () => about(T().low)); text('high', () => about(T().high)); text('nstations', () => num(T().stations));
 text('onein', () => num(T().trips / T().lost)); text('value', () => '£' + about(T().gbp));
 text('walkable', () => Math.round((1 - T().low / T().lost) * 100) + '%');
-text('extratwo', () => num(twoVans('weekday'))); text('extracost', () => wages(TWO_VANS_HOURS / twoVans('weekday'))); text('swapcost', () => wages(drivingPerTrip('weekday')), () => 'rule=rule of thumb&day_type=weekday');
-text('toomany', () => pct(100 * vansToday('weekday').enough), () => 'day_type=weekday'); text('swapwon', () => num(tested('rule of thumb', 'weekday').net), () => 'rule=rule of thumb&day_type=weekday');
+text('besthour', () => gbp(rows('best_van')[0].per_hour)); const signTrips = () => (T().lost - T().low) / 10;      // one in ten of the customers who give up although there is a bike within 300 m
+text('signtrips', () => about(signTrips())); text('signyear', () => num(Math.round(signTrips() * TRIP * 52 / 1000) * 1000));
+text('vansave', () => between(-tested('stay at home', 'weekday').most, -tested('stay at home', 'weekday').least), () => 'rule=stay at home&day_type=weekday'); text('movemost', () => num(tested('ten bikes already', 'weekday').most), () => 'rule=ten bikes already&day_type=weekday');
 text('period', () => { const day = (t, f) => d3.utcFormat(f)(new Date(t)); return `${day(T().first_day, '%-d %B')} to ${day(T().last_day, '%-d %B %Y')}`; });
 dash.draw('areapick', (sel) => {
   const b = rows('boroughs'); sel.replaceChildren(new Option('All areas', ''), ...(b ? [...b].sort((x, y) => d3.ascending(x.borough, y.borough)).map((x) => new Option(x.borough)) : []));
@@ -320,26 +327,21 @@ dash.draw('roundlist', (el) => {
 
 // ---------- what the vans do today
 const vansToday = (day) => rows('vans_today').find((r) => r.day_type === day);
-const tested = (rule, day) => rows('van_test').find((r) => r.rule === rule && r.day_type === day);
-const twoVans = (day) => d3.sum(rows('plan_test').filter((r) => r.day_type === day && !r.area && r.van <= 2), (r) => r.won - r.lost_at_source);      // trips a day, in all three shifts
-const TWO_VANS_HOURS = 2 * 3 * 6;                                   // two vans, three shifts of six hours
-const drivingPerTrip = (day) => { const t = tested('rule of thumb', day); return t.km / SPEED / t.net; };      // hours of extra driving for every trip won back
-const wages = (hours) => { const v = hours * DRIVER; return v < 10 ? gbp(Math.round(v * 10) / 10, 2) : gbp(v); };        // £1.40, £25
+const tested = (rule, day) => rows('van_test').find((r) => r.rule === rule && r.day_type === day);       // trips a day compared with today, counted in two ways
+const between = (a, b) => `${about(a)} to ${about(b)}`;
 const habits = () => { const h = rows('van_habits'); return h && h.filter((r) => r.day_type === P().day); };
-text('todayline', () => `With better stops, today’s vans could win back about ${num(tested('rule of thumb', P().day).net)} more trips a ${dayName(P().day)}`);
+text('todayline', () => { const t = tested('stay at home', P().day); return `TfL’s vans save about ${between(-t.most, -t.least)} trips a ${dayName(P().day)}`; });
 text('tstops', () => num(vansToday(P().day).stops)); text('tbikes', () => about(vansToday(P().day).bikes)); text('tneeded', () => pct(100 * vansToday(P().day).needed)); text('tenough', () => pct(100 * vansToday(P().day).enough));
-text('todaytest', () => {
-  const day = P().day, t = tested('rule of thumb', day), without = -tested('nowhere', day).net;
-  return `The vans do a lot of good: without their stops about ${about(without)} more trips would be lost a ${dayName(day)}. But some stops come where bikes are not needed. One simple rule helps: if the station already has ten bikes, drive on to an almost empty one within 2 km. Tested on the real stops, that changes ${num(t.moved)} of ${num(vansToday(day).stops)} stops a day and adds about ${num(t.km)} km of driving.`;
-});
-text('tlow', () => num(tested('rule of thumb', P().day).low)); text('thigh', () => num(tested('rule of thumb', P().day).high));
+text('tstops1', () => num(vansToday('weekday').stops)); text('tstops2', () => num(vansToday('weekend').stops));
+text('tdays', () => plural(vansToday(P().day).days, dayName(P().day)));
 dash.draw('choices', (el) => {
-  if (!rows('van_test') || !rows('plan_test')) { el.replaceChildren(); return; }
-  const day = P().day, extra = twoVans(day), row = (...cells) => { const tr = document.createElement('tr'); tr.append(...cells.map((c, i) => make('td', i ? 'n' : '', c))); return tr; };
-  el.replaceChildren(row('Today’s vans, with the rule', num(tested('rule of thumb', day).net), wages(drivingPerTrip(day))), row('Two extra vans, on the plan below', extra < 1 ? 'none' : num(extra), extra < 1 ? '' : wages(TWO_VANS_HOURS / extra)));
+  if (!rows('van_test')) { el.replaceChildren(); return; }
+  const day = P().day, row = (words, note, trips) => { const tr = document.createElement('tr'), td = make('td', '', words); td.append(make('span', 'bk-sub', note)); tr.append(td, make('td', 'n', trips)); return tr; };
+  const says = (t) => (t.most < 0 ? `${between(-t.most, -t.least)} fewer` : `${num(Math.max(0, t.least))} to ${num(t.most)} more`), stay = tested('stay at home', day), ten = tested('ten bikes already', day), all = tested('follow the forecast', day);
+  el.replaceChildren(row('there were no vans?', 'No bikes left, and none collected', says(stay)),
+    row('they left no bikes where there are ten?', `${num(ten.moved)} stops would move to a station within 2 km`, says(ten)),
+    row('the forecast chose every stop?', `${num(all.moved)} of ${num(all.stops)} stops would move`, says(all)));
 });
-text('alwaysbest', () => num(tested('always the best', 'weekday').net));
-text('tdays', () => { const day = P().day, t = rows('plan_test').find((r) => r.day_type === day); return plural(t.days, dayName(day)); });
 dash.draw('habitrows', (el) => {
   const h = habits(); if (!h) { el.replaceChildren(); return; }
   el.replaceChildren(...h.slice(0, P().nh).map((r) => {
@@ -406,11 +408,12 @@ function londonTime(date) {
 async function readLive() {
   live = { status: 'reading' }; dash.setParams({});
   try {
-    const answer = await fetch('https://api.tfl.gov.uk/BikePoint'); if (!answer.ok) throw new Error(answer.status);
-    const feed = await answer.json(), find = (s, key) => s.additionalProperties.find((p) => p.key === key), count = (s, key) => +(find(s, key)?.value ?? 0);
+    const answer = await fetch('https://api.tfl.gov.uk/BikePoint', { signal: AbortSignal.timeout?.(30000) }); if (!answer.ok) throw new Error(answer.status);
+    const feed = await answer.json(), find = (s, key) => s.additionalProperties?.find((p) => p.key === key), count = (s, key) => parseInt(find(s, key)?.value, 10);
     const newest = d3.max(feed, (s) => Date.parse(find(s, 'NbBikes')?.modified)), now = new Date();
+    const stations = feed.map((s) => [String(s.id).replace('BikePoints_', ''), { bikes: count(s, 'NbBikes'), free: count(s, 'NbEmptyDocks') }]);
     if (!(newest > now - 60 * 60000)) live = { status: 'old' };                    // the same limit as in src/collector.py
-    else live = { status: 'ok', read: +now, now: londonTime(now), stations: new Map(feed.map((s) => [s.id.replace('BikePoints_', ''), { bikes: count(s, 'NbBikes'), free: count(s, 'NbEmptyDocks') }])) };
+    else live = { status: 'ok', read: +now, now: londonTime(now), seen: londonTime(new Date(newest)), stations: new Map(stations.filter(([, s]) => s.bikes >= 0 && s.free >= 0)) };      // without the ones that TfL left empty
   } catch { live = { status: 'error' }; }
   dash.setParams({});
 }
@@ -423,14 +426,14 @@ function forecast() {
     return Forecast.forAll(open.map((s) => ({ ...s, taken: usual(s, 'trips'), returned: usual(s, 'returned') })), live.now).sort((a, b) => b.lost - a.lost);
   });
 }
-const goFirst = () => { const f = forecast(); return f && f.filter((s) => s.bring > 0); };
+const goFirst = () => { const f = forecast(); return f && f.filter((s) => s.bring > 0 && s.lost >= 0.1); };
 text('liveline', () => {
   const f = forecast(); if (!f) return { error: 'TfL’s live feed cannot be reached right now', old: 'TfL’s live feed is not being updated right now' }[live.status] || 'Reading TfL’s live feed…';
   return `${num(f.filter((s) => s.bikes === 0).length)} of ${num(f.length)} stations are empty right now`;
 });
 text('livetime', () => {
   const f = forecast(); if (!f) return ['error', 'old'].includes(live.status) ? 'So there is no forecast. Try again in a few minutes.' : '';
-  return `${live.now.text} in London. If no van comes, about ${num(d3.sum(f, (s) => s.chance))} will be empty in an hour.`;
+  return `In an hour it will be about ${num(d3.sum(f, (s) => s.chance))}. TfL’s numbers from ${live.seen.text}, London time.`;
 });
 const chanceColor = (v) => `color-mix(in srgb, ${C[0]} ${Math.round(8 + 92 * v)}%, var(--color-panel))`;
 dash.draw('livekey', (el) => {
@@ -449,18 +452,19 @@ dash.draw('livemap', (el) => {
   mark.append('circle').attr('r', 9).style('fill', 'var(--color-fg)').style('stroke', 'var(--color-panel)').style('stroke-width', 1.5);
   mark.append('text').attr('text-anchor', 'middle').attr('y', 4).style('font-size', '11px').style('font-weight', 600).style('fill', 'var(--color-bg)').text((s) => top.indexOf(s) + 1);
   const tip = tooltip(el), near = (e) => { const [x, y] = d3.pointer(e, svg.node()), far = (s) => Math.hypot(at.get(s)[0] - x, at.get(s)[1] - y), s = d3.least(f, far); return far(s) < 26 ? s : null; };
-  svg.on('pointermove pointerdown', (e) => { const s = near(e); if (!s) { tip.hide(); return; } tip.show(...at.get(s), s.name, [`${plural(s.bikes, 'bike')} now`, `Empty in an hour: ${pct(100 * s.chance)}`, `About ${few(s.lost)} trips lost in three hours`]); }).on('pointerleave', leave(() => tip.hide()));
+  svg.on('pointermove pointerdown', (e) => { const s = near(e); if (!s) { tip.hide(); return; } tip.show(...at.get(s), s.name, [`${plural(s.bikes, 'bike')} now`, ...(s.trips_week === 0 ? ['No journeys last year, so there is no forecast'] : [`Empty in an hour: ${pct(100 * s.chance)}`, `About ${few(s.lost)} trips lost in three hours`])]); }).on('pointerleave', leave(() => tip.hide()));
 });
 dash.draw('liverows', (el) => {
   const l = goFirst(); if (!l) { el.replaceChildren(); return; }
   if (!l.length) { const tr = document.createElement('tr'), td = make('td', '', 'No station needs more bikes in the next three hours.'); td.colSpan = 4; tr.append(td); el.replaceChildren(tr); return; }
   el.replaceChildren(...l.slice(0, P().nl).map((s, i) => {
-    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = s.station_id; n.append(button('bk-link', s.name, () => goStation(s.station_id)), make('span', 'bk-sub', `${i + 1}. About ${plural(Math.max(1, Math.round(s.lost)), 'trip')} lost`));
+    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = s.station_id; n.append(button('bk-link', s.name, () => goStation(s.station_id)), make('span', 'bk-sub', `${i + 1}. About ${few(s.lost)} trips lost`));
     tr.append(n, make('td', 'n', num(s.bikes)), make('td', 'n', pct(100 * s.chance)), make('td', 'n', num(s.bring))); return tr;
   }));
 });
 const trust = (test, name) => pct(100 * rows('forecast_test').find((r) => r.test === test && r.name === name).value);
-text('ftrust', () => trust('trust', '0.75')); text('flist', () => trust('list weekday', 'the forecast')); text('fempty', () => trust('list weekday', 'empty now, most customers first')); text('fperfect', () => trust('list weekday', 'perfect, seen afterwards'));
+text('ftrust35', () => trust('trust', '0.35')); text('ftrust', () => trust('trust', '0.75'));
+text('flist', () => trust('list weekday', 'the forecast')); text('fempty', () => trust('list weekday', 'empty now, most customers first')); text('fsum', () => trust('list weekday', 'customers - returned - bikes now')); text('fperfect', () => trust('list weekday', 'perfect, seen afterwards'));
 
 // ---------- areas
 const AM = { lost: ['lost', num], rate: ['loss_rate', (v) => one(v * 100) + '%'], avg: ['avg_lost', one] };
@@ -534,10 +538,11 @@ dash.draw('signs', (el) => {
   el.replaceChildren(...best.flatMap((s, i) => [i === 0 ? '' : i === 2 ? ' and ' : ', ', button('bk-link', s.name.split(',')[0], () => goStation(s.station_id))]));
 });
 const known = (field) => () => (current().trips_week === 0 ? 'Unknown' : few(current()[field]));
-text('slost', known('lost'), here); text('slow', known('lost_low'), here); text('shigh', known('lost_high'), here); text('strips', () => num(current().trips_week), here);
+text('slost', known('lost'), here); text('slow', known('lost_low'), here); text('shigh', known('lost_high'), here); text('strips', () => (current().trips_week === 0 ? 'Unknown' : num(current().trips_week)), here);
 text('sempty', () => one(current().empty_hours_day) + ' h', here); text('sfull', () => one(current().full_hours_day) + ' h', here); text('sbrought', () => few(current().brought_in), here); text('staken', () => few(current().taken_away), here);
 dash.draw('shours', (el) => {
   if (wait(el, 'stations', 'profiles')) return; const p = P(), d = profiles().get(current().station_id + '|' + p.day); el.replaceChildren(); if (!d) { el.append(make('p', 'bk-muted', 'No data for this day type.')); return; }
+  if (current().trips_week === 0 && (p.sm === 'lost' || p.sm === 'trips')) { el.append(make('p', '', 'Unknown, because there are no journeys from here in last year’s files. Choose Empty or Full.')); return; }
   const fmt = { lost: few, trips: one, empty: pct, full: pct }[p.sm];
   bars(el, d[p.sm].map((v, hour) => ({ hour, v })), { h: 220, fmt, color: p.sm === 'full' ? C[1] : C[0], label: 'Values per hour at this station', tip: (x) => [`${few(d.lost[x.hour])} trips lost`, `${one(d.trips[x.hour])} trips normally`, `Empty ${pct(d.empty[x.hour])}, full ${pct(d.full[x.hour])}`] });
 });
@@ -551,6 +556,7 @@ dash.draw('near', (el) => {
 dash.draw('days', (el) => {
   if (wait(el, 'days', 'stations')) return; const id = String(current().station_id), got = new Map(rows('days').filter((r) => String(r.station_id) === id).map((r) => [r.day, r]));
   const all = d3.utcDays(new Date('2025-11-16'), new Date('2025-12-16')).map((t) => { const r = got.get(d3.utcFormat('%Y-%m-%d')(t)), n = +(r?.trips ?? 0), e = +(r?.ebike_trips ?? 0); return { t, a: n - e, b: e }; }); el.replaceChildren();
+  if (!got.size) { el.append(make('p', '', 'No journeys from this station in the files.')); return; }
   const w = el.clientWidth, h = 200, m = { t: 12, b: 22, l: 34 }, x = d3.scaleBand(all.map((d) => +d.t), [m.l, w]).paddingInner(0.2), y = d3.scaleLinear([0, d3.max(all, (d) => d.a + d.b) || 1], [h - m.b, m.t]).nice(4), svg = svgIn(el, w, h, 'Trips per day, classic bikes and e-bikes');
   const ticks = y.ticks(4).filter(Number.isInteger); svg.append('g').selectAll('line').data(ticks).join('line').attr('x1', m.l).attr('x2', w).attr('y1', y).attr('y2', y).style('stroke', 'var(--chart-grid)'); svg.append('g').selectAll('text').data(ticks).join('text').attr('x', m.l - 8).attr('y', (d) => y(d) + 4).attr('text-anchor', 'end').text(num);
   const g = svg.append('g').selectAll('g').data(all).join('g').attr('transform', (d) => `translate(${x(+d.t)},0)`);
@@ -561,7 +567,7 @@ dash.draw('days', (el) => {
 
 // ---------- what if
 const W = () => rows('whatif')[0];
-const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris. In the collected data a little fewer go on, roughly 4 in 10.', lost_high: 'Everyone who meets an empty station gives up.' };
+const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris. With that number a little more than half go on. In the collected data it is roughly 4 in 10.', lost_high: 'Everyone who meets an empty station gives up.' };
 text('whotext', () => WHO[P().who]);
 text('wbefore', () => num(W().before)); text('wsaved', () => num(W().saved)); text('wgbp', () => gbp(W().gbp)); text('wrefill', () => num(P().refill));
 dash.draw('wsentence', (el) => { const r = rows('whatif'), p = P(); if (!r) { el.textContent = '…'; return; } if (!p.refill) { el.textContent = 'Move the slider to see what refilling is worth.'; return; } el.replaceChildren(`Keeping ${p.refill} of ${rows('stations').length} stations filled removes `, mark(Math.round(r[0].share * 100) + '%', 'whatif', 'share', ''), ' of the loss.'); el.querySelectorAll('span').forEach((s) => { delete s.dataset.where; s.dataset.row = '0'; }); });

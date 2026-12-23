@@ -20,10 +20,10 @@
   </header>
 
   <ul class="bk-do" aria-label="What to do about it">
-    <li><b>Point customers to the nearest bike</b> For <span data-draw="walkable" data-source="totals" data-field="low" data-row="0">…</span> of the lost trips there is one within 300 m. Roughly 4 in 10 customers already walk on by themselves. Test if a sign gets more of them to do it, first at <span data-draw="signs">…</span>.</li>
-    <li><b>Leave no bikes where there are ten already</b> <button class="bk-link" data-go="vans">TfL’s vans</button> do that at <span data-draw="toomany" data-source="vans_today" data-field="enough">…</span> of their stops. If they drove on to an almost empty station within 2 km, about <span data-draw="swapwon" data-source="van_test" data-field="net">…</span> more trips a weekday would be won back. Each costs about <span data-draw="swapcost" data-source="van_test" data-field="km">…</span> in extra driving time.</li>
-    <li><b>Do not buy more vans</b> Two extra vans would win back about <span data-draw="extratwo" data-source="plan_test" data-field="won">…</span> trips a weekday. Each would cost about <span data-draw="extracost" data-source="plan_test" data-field="won">…</span> in wages, and earn about £1.</li>
-    <li><b>Test the refills on the street first</b> Take two similar groups of stations, refill one of them, swap every week, and count the trips.</li>
+    <li><b>Point customers to the nearest bike</b> For <span data-draw="walkable" data-source="totals" data-field="low" data-row="0">…</span> of the lost trips there is one within 300 m. If one in ten of those customers walks there, that is about <span data-draw="signtrips" data-source="totals" data-field="low" data-row="0">…</span> trips a week, or £<span data-draw="signyear" data-source="totals" data-field="low" data-row="0">…</span> a year. So it has to be cheap: the app, or a printed sign. Start at <span data-draw="signs">…</span>.</li>
+    <li><b>Keep today’s van rounds</b> <button class="bk-link" data-go="vans">TfL’s vans</button> save about <span data-draw="vansave" data-source="van_test" data-field="most">…</span> trips a weekday. Two other ways to choose their stops were tested, and the best one wins back <span data-draw="movemost" data-source="van_test" data-field="most">…</span> trips a weekday at most.</li>
+    <li><b>Do not buy more vans</b> The best extra van earns about <span data-draw="besthour" data-source="best_van" data-field="per_hour" data-row="0">…</span> an hour in fares. A driver alone costs about £20 an hour.</li>
+    <li><b>Count before you roll it out</b> Put a sign with a QR code at 20 stations for a month. Count the scans, and how many of them end in a hire at the next station. Comparing hires alone is not enough: the effect is smaller than the normal ups and downs.</li>
   </ul>
 
   <div class="bk-tabs" role="tablist" aria-label="Views">
@@ -70,12 +70,12 @@
       <div class="bk-card" id="live">
         <h2 data-draw="liveline">…</h2>
         <div class="bk-row between"><p class="bk-muted" data-draw="livetime">…</p><button class="bk-btn" id="read-again">Read again</button></div>
-        <div class="bk-legend" data-draw="livekey"></div>
-        <div class="bk-draw" data-draw="livemap" style="min-height:240px"></div>
+        <div class="bk-legend bk-live" data-draw="livekey"></div>
+        <div class="bk-draw bk-live" data-draw="livemap" style="min-height:240px"></div>
       </div>
       <div class="bk-card" id="bring-first">
-        <h2>Bring bikes here first</h2>
-        <p class="bk-muted">Where most trips will be lost in the next three hours if no van comes.</p>
+        <h2>Where bikes are needed most</h2>
+        <p class="bk-muted">Most lost trips in the next three hours first. A second opinion for the drivers: when the forecast chose all their stops in a test, it did no better than they do today.</p>
         <div class="bk-scroll">
           <table>
             <thead><tr><th>Station</th><th class="n">Bikes now</th><th class="n">Empty in an hour</th><th class="n">Bring</th></tr></thead>
@@ -87,9 +87,10 @@
     </div>
     <details class="bk-muted">
       <summary>How the forecast works, and how good it is</summary>
-      <p>It starts with the number of bikes right now, read from TfL’s live feed. From there it goes minute by minute: a customer may take a bike, or a bike may be returned, as often as on a normal day at that station and hour one year earlier. That gives the chance of every number of bikes an hour later. It runs in your browser.</p>
-      <p>It was tested on every hour of the collected weeks, which it had never seen. When it said about 75%, the station was empty <span data-draw="ftrust" data-source="forecast_test" data-field="value">…</span> of the time. A van can only reach some of the stations in time, so a list of 20 was tested as well: on weekdays the forecast’s list caught <span data-draw="flist" data-source="forecast_test" data-field="value">…</span> of the trips that were lost in the hours after. The 20 busiest of the stations that were empty at that moment caught <span data-draw="fempty" data-source="forecast_test" data-field="value">…</span>, and a perfect list would have caught <span data-draw="fperfect" data-source="forecast_test" data-field="value">…</span>.</p>
-      <p>It knows weekdays and weekends, but not holidays or the weather. In the last days before Christmas there were fewer customers than on a normal day, and it warned too often.</p>
+      <p>It starts with the number of bikes right now, read from TfL’s live feed. From there it takes one small step at a time: a customer may take a bike, or a bike may be returned, as often as on a normal day at that station and hour one year earlier. That gives the chance that the station is empty an hour later. It runs in your browser.</p>
+      <p>A station that still has bikes runs out less often than this says, because vans come, and because the busiest hours have fewer customers than last year. So its chance is multiplied by 0.7, a number measured in the collected weeks.</p>
+      <p>It was tested on every hour of the collected weeks. When it said about 35%, the station was empty <span data-draw="ftrust35" data-source="forecast_test" data-field="value">…</span> of the time, and when it said about 75%, <span data-draw="ftrust" data-source="forecast_test" data-field="value">…</span>. A van can only reach some of the stations in time, so a list of 20 was tested as well. On weekdays it caught <span data-draw="flist" data-source="forecast_test" data-field="value">…</span> of the trips that were lost in the hours after. The busiest of the stations that were empty at that moment caught <span data-draw="fempty" data-source="forecast_test" data-field="value">…</span>. A simple sum, the customers of a normal day minus the bikes that are returned and the bikes that are there, caught <span data-draw="fsum" data-source="forecast_test" data-field="value">…</span>. A perfect list would have caught <span data-draw="fperfect" data-source="forecast_test" data-field="value">…</span>.</p>
+      <p>It knows weekdays and weekends, but not holidays, the weather or where the vans are. TfL refills Waterloo by hand every weekday morning, so Waterloo is often at the top of the list without needing help.</p>
     </details>
   </section>
 
@@ -100,14 +101,13 @@
       <div class="bk-kpis">
         <div><b data-draw="tstops" data-source="vans_today" data-field="stops">…</b><span>stops a day where vans leave bikes</span></div>
         <div><b data-draw="tbikes" data-source="vans_today" data-field="bikes">…</b><span>bikes left a day</span></div>
-        <div><b data-draw="tneeded" data-source="vans_today" data-field="needed">…</b><span>of those bikes were needed within a day</span></div>
+        <div><b data-draw="tneeded" data-source="vans_today" data-field="needed">…</b><span>of those bikes were needed by customers within a day</span></div>
         <div><b data-draw="tenough" data-source="vans_today" data-field="enough">…</b><span>of the stops were at a station that already had ten bikes</span></div>
       </div>
-      <p data-draw="todaytest" data-source="van_test">…</p>
       <div class="bk-split">
         <div class="bk-tab">
           <h3>Stations that got bikes they did not need</h3>
-          <p class="bk-muted">Counted on the <span data-draw="tdays" data-source="plan_test">…</span> of the collected weeks. There may be reasons that the data does not show, such as emptying the van at the end of a shift. Ask the drivers before anything is changed.</p>
+          <p class="bk-muted">Counted on the <span data-draw="tdays" data-source="vans_today">…</span> of the collected weeks. There may be reasons that the data does not show, such as emptying the van at the end of a shift. Ask the drivers.</p>
           <div class="bk-scroll">
             <table data-source="van_habits" data-row-key="id">
               <thead><tr><th data-field="name">Station</th><th class="n" data-field="stops">Stops</th><th class="n" data-field="bikes">Bikes left</th><th class="n" data-field="not_needed">Not needed</th></tr></thead>
@@ -117,24 +117,23 @@
           <div><button class="bk-btn" id="more-habits">Show more</button></div>
         </div>
         <div class="bk-tab bk-first">
-          <h3>What one more trip costs</h3>
+          <h3>What if the vans did something else?</h3>
           <table>
-            <thead><tr><th>Choice</th><th class="n">Trips won back a day</th><th class="n">Extra wages per trip</th></tr></thead>
+            <thead><tr><th>What if</th><th class="n">Trips a day</th></tr></thead>
             <tbody data-draw="choices" data-source="van_test"></tbody>
           </table>
-          <p class="bk-muted">A trip earns about £1.07.</p>
-          <p class="bk-muted" data-live>Where the bikes should go instead changes from hour to hour. <button class="bk-link" data-go="now">Right now</button> shows it live.</p>
+          <p class="bk-muted">So the drivers already do about as well as this data can.</p>
         </div>
       </div>
       <details class="bk-muted">
-        <summary>How the stops were found, and how the rule was tested</summary>
-        <p>TfL’s live feed does not say where the vans are. But a van moves many bikes at once: a station that gets or loses at least five bikes in five minutes, far more than its customers explain, had a visit. Found this way, the busiest van stops are mostly the same as in TfL’s journey files from the year before, where a bike that ends one trip at A and starts the next at B was carried there.</p>
-        <p>Needed: without the bike the station would have run out within a day.</p>
-        <p>The test: every real stop was done again, at the same time and with the same bikes. If the station already had ten bikes, the van drove on to the station within 2 km that had at most two bikes and would lose most trips. Trips that are lost at the first station are subtracted, also if a new van comes there later. The numbers ten, two and 2 km were chosen after looking at the data, but every other choice that was tried also won back trips. Other days from the same weeks would give between <span data-draw="tlow" data-source="van_test" data-field="low">…</span> and <span data-draw="thigh" data-source="van_test" data-field="high">…</span> trips. Following the forecast at every single stop would win back about <span data-draw="alwaysbest" data-source="van_test" data-field="net">…</span> trips a weekday, but the vans would drive three times as far. So the simple rule is the better deal. But it is a simplification: in the morning rush even a station with ten bikes can run out within an hour.</p>
+        <summary>How the stops were found, and how the changes were tested</summary>
+        <p>TfL’s live feed does not say where the vans are. But a van moves many bikes at once. A station had a visit when it got or lost at least five bikes in five minutes, and more than its customers ever managed last year. Found this way, the vans leave about as many bikes as TfL’s journey files show for the year before, where a bike that ends one trip at A and starts the next at B was carried there. Some of the stops are probably groups of customers after all: about 6 of <span data-draw="tstops1">…</span> on a weekday, and 12 of <span data-draw="tstops2">…</span> on a weekend day.</p>
+        <p>Needed: without the bike, customers would have found the station empty within a day, or before a van collected bikes there.</p>
+        <p>The test: the collected weeks were played again, five minutes at a time, with other decisions. Bikes that are not left at one station are missing there until a customer or a van has noticed it. There are two numbers, because nobody knows if customers who found a full station would have come back when there was room.</p>
       </details>
     </div>
     <div class="bk-card" id="best">
-      <h2>Is a van free? The best extra round</h2>
+      <h2>Best way to refill, if a van is free</h2>
       <div class="bk-row">
         <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div>
         <div class="bk-seg" role="group" aria-label="Shift"><button data-set="shift=morning" aria-pressed="true">05:00 to 11:00</button><button data-set="shift=midday" aria-pressed="false">11:00 to 17:00</button><button data-set="shift=evening" aria-pressed="false">17:00 to 23:00</button></div>
@@ -145,7 +144,7 @@
         <h3 data-draw="planline" data-source="plan_sum">…</h3>
         <div class="bk-kpis" id="plan-kpis">
           <div><b data-draw="pwon" data-source="plan_sum" data-field="won" data-row="0">…</b><span>trips won back a day, tested on other days than the plan was made from</span></div>
-          <div><b data-draw="phour" data-source="plan_sum" data-field="per_hour" data-row="0">…</b><span>per van hour. A driver alone costs about £20</span></div>
+          <div><b data-draw="phour" data-source="plan_sum" data-field="per_hour" data-row="0">…</b><span>in fares per van and hour. A driver alone costs about £20</span></div>
           <div><b data-draw="pbikes" data-source="plan_sum" data-field="bikes" data-row="0">…</b><span>bikes moved</span></div>
           <div><b data-draw="pkm" data-source="plan_sum" data-field="km" data-row="0">…</b><span>km driven</span></div>
         </div>
@@ -171,7 +170,7 @@
         <summary>What the plan assumes, and how it was tested</summary>
         <p>Each van carries 20 bikes and drives 15 km/h on average. It drives at most 3 km between two stops, a limit that was chosen after looking at the test below. A stop takes 3 minutes plus 30 seconds per bike. The route starts at the first pick-up: depots and breaks are not in the plan. Bikes left in the van at the end follow it to the next shift.</p>
         <p>Bikes are only taken from stations where they stood unused for the rest of the day on at least four days out of five. Every stop gets enough bikes for four days out of five, or what is left in the van, and must win back at least one trip on an average day. A van cannot be everywhere in time, so some stops come after the worst hour has begun. A refill is counted for three hours. Stations are counted one by one, although a refill also helps the stations next to it. Each shift is planned on its own, so the shifts cannot be added up.</p>
-        <p>The test: one week at a time was hidden. A plan was made from the other weeks and driven on the hidden days with the bikes that were really there. Trips that may be lost where the bikes were taken are subtracted. The test shows if the bikes would have been in the right place. Only a trial on the street can show if the customers come.</p>
+        <p>The test: one week at a time was hidden. A plan was made from the other weeks and driven on the hidden days with the bikes that were really there. Trips that may be lost where the bikes were taken are subtracted. The test shows if the bikes would have been in the right place. When TfL’s vans filled an empty station, about as many bikes were taken there as on other days, so the customers probably come. Only a trial on the street can settle it.</p>
         <p>The planner tries ten routes per van and keeps the best of them. A better one may exist. Check the live status on the way, and skip a stop that already has bikes.</p>
       </details>
     </div>
@@ -307,8 +306,8 @@
       <summary>How the loss is calculated, and how sure it is</summary>
       <p>For every station and hour: the share of the hour with no bikes, times the trips that normally start there, times the share of customers who give up. Normal trips come from TfL’s journey files for 16 November to 15 December 2025.</p>
       <p>Who gives up? A study of bike hire in Paris found that every metre to a station makes 0.194% of the customers stay away (Kabra, Belavin and Girotra, Management Science, 2020). With the next bike 200 m away that is 39%, and from 515 m it is everyone. Distances are straight lines.</p>
-      <p>Do customers go on at all? The study did not measure the walk on from an empty station, so it was checked in the collected data. When a station runs out, the stations around it start to lend out more bikes than normal, the closest ones most, and stations too far away to walk to do not. About 43% of the customers go on, against 55% with the Paris rate. So the true loss is probably higher than the middle estimate, about 5,000 trips a week. <a href="https://github.com/Antonbjerke/urban-mobility-intelligence/blob/main/reference/customers.md">How it was measured</a></p>
-      <p>How stable is it? Other days from the same weeks would give between 3,600 and 4,700 trips a week. The order of the stations is less certain than the total: 15 of the 20 worst would stay among the 20 worst.</p>
+      <p>Do customers go on at all? The study did not measure the walk on from an empty station, so it was checked in the collected data. When a station runs out, the stations around it start to lend out more bikes than normal, the closest ones most, and stations too far away to walk to do not. About 43% of the customers go on, against 55% with the Paris rate. So the true loss is probably higher than the middle estimate, about 5,100 trips a week. <a href="https://github.com/Antonbjerke/urban-mobility-intelligence/blob/main/reference/customers.md">How it was measured</a></p>
+      <p>How stable is it? If other days had been collected, the answer would probably be between 3,600 and 4,700 trips a week. The order of the stations is less certain than the total: 15 of the 20 worst would stay among the 20 worst.</p>
       <p>What is a trip worth? TfL earned £9.6 million on 9.0 million hires in 2025/26, about £1.07 per trip. A single ride costs £1.65, but about 80% of the hires are by members who have already paid. So £1.07 is an average: a member’s lost trip costs nothing that day, but members who often find empty stations may stop paying.</p>
       <p>What makes the estimate too low: trips that were already lost in 2025 are missing from the demand, and a broken bike in a dock looks like a bike that can be hired.</p>
       <p>A station counts as full when it has no free dock, including broken ones. Full stations are counted but not priced, because the trip is not lost: the customer has to ride on to another station.</p>
