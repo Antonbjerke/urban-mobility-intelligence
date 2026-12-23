@@ -29,12 +29,8 @@ def hide_week(db, week):
     db.execute("CREATE OR REPLACE TEMP TABLE seen_lost_day AS SELECT * FROM lost_day WHERE week(day) <> ?", [week])
     db.execute("""
         CREATE OR REPLACE TEMP TABLE seen_spare_bikes AS
-        WITH unused AS (
-            SELECT station_id, day_type, hour, MIN(lowest_bikes) OVER (PARTITION BY station_id, day ORDER BY hour
-                ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS bikes
-            FROM availability_day WHERE week(day) <> ?
-        )
-        SELECT station_id, day_type, hour, quantile_disc(bikes, 0.2) AS bikes FROM unused GROUP BY ALL""", [week])
+        SELECT station_id, day_type, hour, quantile_disc(bikes, 0.2) AS bikes
+        FROM unused_bikes WHERE week(day) <> ? GROUP BY ALL""", [week])
 
 
 def load_day(db, day, station_row):

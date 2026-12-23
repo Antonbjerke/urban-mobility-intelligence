@@ -8,6 +8,7 @@ closed rather than empty, and the main results.
 import sys
 
 import duckdb
+import numpy as np
 
 import config
 
@@ -20,6 +21,32 @@ def show(db, title, sql):
     print(f"\n## {title}")
     for row in [names] + rows:
         print("  ".join(value.ljust(width) for value, width in zip(row, widths)))
+
+
+def other_days(db, draws=5000):
+    """How much depends on which days happened to be in the period? Draw as many days at random, thousands of times."""
+    random = np.random.default_rng(1)
+    lost = {}
+    for day_type in ("weekday", "weekend"):         # one row per station, one column per day
+        cells = db.execute("""
+            SELECT station_id, day, SUM(COALESCE(lost_trips, 0)) AS lost
+            FROM station_summary CROSS JOIN (SELECT day FROM days WHERE day_type = ?) LEFT JOIN lost_day USING (station_id, day)
+            GROUP BY ALL ORDER BY station_id, day""", [day_type]).fetchnumpy()["lost"]
+        lost[day_type] = np.asarray(cells, float).reshape(db.execute("SELECT COUNT(*) FROM station_summary").fetchone()[0], -1)
+
+    def week(pick):
+        return sum(days * table[:, pick(table.shape[1])].mean(axis=1)
+                   for days, table in ((5, lost["weekday"]), (2, lost["weekend"])) if table.shape[1])
+
+    real = week(np.arange)
+    drawn = np.array([week(lambda n: random.integers(0, n, n)) for _ in range(draws)])
+    low, high = np.quantile(drawn.sum(axis=1), [0.025, 0.975])
+    worst = set(np.argsort(-real)[:20])
+    stay = np.mean([len(worst & set(np.argsort(-one)[:20])) for one in drawn])
+    print("\n## If other days from the same weeks had been collected")
+    print(f"Lost trips per week: {low:,.0f} to {high:,.0f} in 95% of {draws:,} random draws")
+    print(f"The worst station stays first in {np.mean(drawn.argmax(axis=1) == real.argmax()):.0%} of the draws, "
+          f"and {stay:.0f} of the 20 worst stay among the 20 worst")
 
 
 def check(database):
@@ -91,6 +118,8 @@ def check(database):
     show(db, "Lost trips on every single day (is one odd day behind the result?)", """
         SELECT day::VARCHAR AS day, day_type, round(SUM(lost_trips), 0) AS lost_trips, round(SUM(turned_away), 0) AS turned_away
         FROM lost_day GROUP BY day, day_type ORDER BY day""")
+
+    other_days(db)
 
     show(db, "Service between 07:00 and 21:00 (percent of the time)", """
         SELECT round(100 * SUM((1 - empty_share) * days_per_week) / SUM(days_per_week), 1) AS had_a_bike,

@@ -7,6 +7,7 @@ import json
 
 import build_database
 import build_site
+import check_data
 import check_plan
 import duckdb
 import export_summary
@@ -50,8 +51,8 @@ def test_week_is_five_weekdays_and_a_trip_is_worth_the_average_income(database):
     assert pounds == pytest.approx(trips * 9.6 / 9.0)
 
 
-def test_bikes_to_bring_is_what_a_bad_day_needs(database):
-    assert one(database, "SELECT bikes_to_bring FROM refill_list WHERE station_id = 1 AND day_type = 'weekday'")[0] == 6
+def test_one_bad_day_is_not_enough_for_the_refill_list(database):
+    assert one(database, "SELECT COUNT(*) FROM refill_list")[0] == 0
 
 
 def test_bikes_unused_for_the_rest_of_the_day_are_spare(database):
@@ -88,6 +89,11 @@ def test_borough_and_zone():
     assert find_borough(51.5155, -0.0922, boroughs) == "City of London"
     assert find_zone(51.5130, -0.1340) == "central"
     assert find_zone(51.5290, -0.0200) == "outer"
+
+
+def test_data_check_runs_on_a_small_database(database, capsys):
+    check_data.check(database)
+    assert "days_empty" in capsys.readouterr().out
 
 
 def test_small_export_has_the_same_numbers(database, tmp_path):
@@ -153,13 +159,13 @@ def test_build_says_what_is_wrong_when_there_is_nothing_to_analyse(tmp_path):
 
 
 # ---------------------------------------------------------------- The calculation, one week by hand
-def summary(status, trips, from_date="2026-12-01", to_date="2026-12-31", metres=1000):
+def summary(status, trips, from_date="2026-12-01", to_date="2026-12-31", metres=1000, docks=10):
     """Two stations. Station 2 always has bikes, but it is 1 km away, which is too far to walk."""
     db = duckdb.connect()
     build_database.set_variables(db, from_date, to_date)
     db.execute(build_database.read_sql("01_schema.sql"))
-    db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 10, NULL, 'Test', 'central')",
-                   [(1, "001", "A", 51.5), (2, "002", "B", 51.5 + metres / 111195)])
+    db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, ?, NULL, 'Test', 'central')",
+                   [(1, "001", "A", 51.5, docks), (2, "002", "B", 51.5 + metres / 111195, docks)])
     for time, bikes in status:          # bikes = None: the station is closed and not in the feed
         db.executemany("INSERT INTO station_status VALUES (?, ?, 10, ?, 0, ?)",
                        ([] if bikes is None else [(1, time, bikes, 10 - bikes)]) + [(2, time, 5, 5)])
@@ -229,6 +235,19 @@ def test_bikes_are_enough_on_four_days_out_of_five():
     assert db.execute("SELECT bikes FROM spare_bikes WHERE station_id = 1 AND hour = 9").fetchone()[0] == 3
 
 
+def test_never_more_bikes_than_a_van_can_carry():
+    status = [(f"2026-12-0{day} 08:{minute:02d}", 0) for day in (1, 2, 3) for minute in range(0, 60, 5)]
+    db = summary(status, ["2025-12-03 08:10"] * 30, docks=40)
+    assert db.execute("SELECT lost_trips, bikes_to_bring FROM refill_list").fetchall() == [(pytest.approx(30), 20)]
+
+
+def test_a_closed_station_has_no_spare_bikes():
+    # Closed on one weekday, nine unused bikes on three: a van cannot count on them on four days out of five.
+    days = {1: None, 2: 9, 3: 9, 4: 9}
+    db = summary([(f"2026-12-0{day} 08:00", bikes) for day, bikes in days.items()], ["2025-12-03 08:10"])
+    assert db.execute("SELECT station_id, bikes FROM spare_bikes ORDER BY 1").fetchall() == [(1, 0), (2, 5)]
+
+
 def test_station_that_disappears_is_left_out():
     db = summary([("2026-12-02 08:00", 5), ("2026-12-02 08:05", 5)], ["2025-12-03 08:10"])
     db.execute("INSERT INTO stations VALUES (3, '003', 'C', 51.52, -0.1, 10, NULL, 'Test', 'central')")
@@ -239,7 +258,7 @@ def test_station_that_disappears_is_left_out():
 
 def test_worst_three_hours_in_a_row():
     # Empty all morning. Trips: 1 at 6, 1 at 7, 5 at 8, 1 at 9 and 4 at 10. The worst three hours are 8 to 11.
-    status = [(f"2026-12-02 {hour:02d}:{minute:02d}", 0) for hour in range(6, 12) for minute in range(0, 60, 5)]
+    status = [(f"2026-12-0{day} {hour:02d}:{minute:02d}", 0) for day in (1, 2, 3) for hour in range(6, 12) for minute in range(0, 60, 5)]
     trips = [f"2025-12-03 {hour:02d}:10" for hour in (6, 7, 8, 8, 8, 8, 8, 9, 10, 10, 10, 10)]
     assert summary(status, trips).execute("SELECT from_hour, to_hour, lost_trips, bikes_to_bring FROM refill_list").fetchall() \
         == [(8, 11, pytest.approx(10), 10)]

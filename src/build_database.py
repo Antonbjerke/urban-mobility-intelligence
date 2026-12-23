@@ -37,6 +37,7 @@ def set_variables(db, from_date, to_date):
         "give_up_per_metre": config.GIVE_UP_PER_METRE,
         "income_per_trip": config.INCOME_PER_TRIP,
         "max_minutes": config.MAX_SNAPSHOT_MINUTES,
+        "van_capacity": refill_plan.CAPACITY,
     }
     for name, value in variables.items():
         db.execute(f"SET VARIABLE {name} = ?", [value])

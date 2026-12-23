@@ -169,16 +169,22 @@ JOIN demand_hour d USING (station_id, day_type, hour)
 WHERE a.empty_min > 0 AND d.trips_out > 0;
 
 -- 10. SPARE BIKES: bikes that stood unused for the rest of the day, on at least four days out of five.
---     A van can take those without causing a new empty station.
-CREATE OR REPLACE TABLE spare_bikes AS
-WITH unused AS (
-    SELECT station_id, day_type, hour,
+--     A van can take those without causing a new empty station. A closed station has none.
+CREATE OR REPLACE TABLE unused_bikes AS
+WITH open_hours AS (
+    SELECT station_id, day, hour,
            MIN(lowest_bikes) OVER (PARTITION BY station_id, day ORDER BY hour
                                    ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS bikes
     FROM availability_day
 )
+SELECT s.station_id, c.day, c.day_type, c.hour, COALESCE(o.bikes, 0) AS bikes
+FROM (SELECT DISTINCT station_id FROM availability_day) s
+CROSS JOIN collected c
+LEFT JOIN open_hours o ON o.station_id = s.station_id AND o.day = c.day AND o.hour = c.hour;
+
+CREATE OR REPLACE TABLE spare_bikes AS
 SELECT station_id, day_type, hour, quantile_disc(bikes, 0.2) AS bikes
-FROM unused
+FROM unused_bikes
 GROUP BY station_id, day_type, hour;
 
 -- 11. ONE ROW PER STATION, with ranking and running total.
@@ -240,6 +246,7 @@ FROM lost_hour l JOIN station_summary s USING (station_id)
 GROUP BY s.zone, l.day_type, l.hour;
 
 -- 13. REFILL LIST: the worst three hours in a row for every station, and how many bikes it needs by then.
+--     Only stations that need at least three bikes, and that ran out on at least three days. One bad day is not a habit.
 CREATE OR REPLACE TABLE refill_list AS
 WITH windows AS (   -- trips lost in three hours in a row, for every possible start hour
     SELECT
@@ -263,13 +270,15 @@ per_day AS (        -- customers turned away in that window on every single day,
     GROUP BY w.station_id, w.day_type, d.day
 ),
 bikes AS (          -- enough on four days out of five
-    SELECT station_id, day_type, CEIL(quantile_disc(turned_away, 0.8)) AS bikes FROM per_day GROUP BY ALL
+    SELECT station_id, day_type, CEIL(quantile_disc(turned_away, 0.8)) AS bikes
+    FROM per_day GROUP BY ALL
+    HAVING bikes >= 3 AND COUNT(*) FILTER (turned_away > 0) >= 3
 )
 SELECT
     RANK() OVER (PARTITION BY w.day_type ORDER BY w.lost_trips DESC) AS priority,
     w.day_type, w.station_id, s.name, s.borough, s.zone,
     w.from_hour, w.from_hour + 3 AS to_hour, w.empty_share, w.lost_trips,
-    LEAST(GREATEST(b.bikes, 1), s.docks)::INTEGER AS bikes_to_bring
+    LEAST(b.bikes, s.docks, getvariable('van_capacity'))::INTEGER AS bikes_to_bring     -- never more than a van can carry
 FROM worst w
 JOIN bikes b USING (station_id, day_type)
 JOIN station_summary s USING (station_id);
