@@ -226,7 +226,7 @@ The simple definition misses **9 out of 10** stations where customers cannot ret
 
 The feed contained 792 stations before the migration, 784 on 17 November and 800 on 18 November 2026. The pipeline never assumes a fixed station count, and seven stations that were not in the last snapshot of the period are left out of the results. Two of them came back the day after.
 
-Other stations close for a while and come back. Aintree Street in Fulham was closed from 30 November to 16 December, and then stood empty from 07:35 to 17:40 on its first full day back. The shares were calculated on the hours when a station was open, so two weekdays made it number one in London. Now the time when a station is closed counts as time without loss, and `src/check_data.py` shows on how many days each of the top stations was empty.
+Other stations close for a while and come back. Aintree Street in Fulham was closed from 30 November to 16 December, and then stood empty for more than nine hours on its first full day back. The shares were calculated on the hours when a station was open, so two weekdays made it number one in London. Now the time when a station is closed counts as time without loss, and `src/check_data.py` shows on how many days each of the top stations was empty.
 
 ### 5. Old numbers and old names in the journey files
 
