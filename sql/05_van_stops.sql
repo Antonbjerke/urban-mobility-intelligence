@@ -1,8 +1,21 @@
 -- What do TfL's own vans do today? The live feed does not say, but a van moves many bikes at once.
 
--- 1. JUMPS: at least five bikes more or fewer than five minutes ago, and far more than customers explain.
---    Customers come at random: with 9 trips expected, 3 more or fewer is a normal difference (the square root).
---    Four times that difference almost never happens by chance.
+-- 1. CUSTOMERS move many bikes at once too: friends who ride together, or a train that has just come in. How many bikes
+--    came or went in five minutes at every station last year? The journey files have customers only, no vans.
+CREATE OR REPLACE TEMP TABLE customer_jumps AS
+WITH moves AS (
+    SELECT start_station_id AS station_id, start_time AS moment, -1 AS bikes FROM trips
+    UNION ALL
+    SELECT end_station_id, end_time, 1 FROM trips
+)
+SELECT station_id, time_bucket(INTERVAL 5 MINUTE, moment) AS slot, SUM(bikes) AS bikes
+FROM moves WHERE station_id IS NOT NULL
+GROUP BY ALL;
+
+CREATE OR REPLACE TEMP TABLE most_by_customers AS
+SELECT station_id, MAX(bikes) AS most_in, MAX(-bikes) AS most_out FROM customer_jumps GROUP BY station_id;
+
+-- 2. JUMPS: at least five bikes more or fewer than five minutes ago, and more than customers ever managed there.
 CREATE OR REPLACE TEMP TABLE jumps AS
 WITH steps AS (
     SELECT
@@ -22,14 +35,13 @@ SELECT
     COALESCE(bikes_before, last_bikes) AS bikes_before,
     COALESCE(bikes_after, bikes)       AS bikes_after
 FROM steps
-LEFT JOIN demand_hour d USING (station_id, day_type, hour)
+LEFT JOIN most_by_customers USING (station_id)
 WHERE ts_utc - last_ts <= INTERVAL 6 MINUTE
   AND docks = last_docks                                -- a rebuilt station is not a van
   AND abs(bikes - last_bikes) >= 5
-  AND abs(bikes - last_bikes - COALESCE(trips_in - trips_out, 0) / 12)
-      >= 4 * sqrt(COALESCE(trips_in + trips_out, 0) / 12);
+  AND abs(bikes - last_bikes) > COALESCE(CASE WHEN bikes > last_bikes THEN most_in ELSE most_out END, 0);
 
--- 2. STOPS: loading a van can take longer than five minutes, so jumps close after each other are one stop.
+-- 3. STOPS: loading a van can take longer than five minutes, so jumps close after each other are one stop.
 --    Every jump more than 15 minutes after the last one starts a new stop. The running total of
 --    those starts gives all jumps in the same stop the same number.
 CREATE OR REPLACE TEMP TABLE stops AS
@@ -51,25 +63,28 @@ SELECT
 FROM numbered
 GROUP BY station_id, action, stop_number;
 
--- 3. WERE THE BIKES NEEDED? If ten bikes arrive and the station never has fewer than six in the next 24 hours,
---    six of them were not needed: it would not have run out without them. Followed for three hours and for one day.
+-- 4. WERE THE BIKES NEEDED? If ten bikes arrive and the station never has fewer than six within a day,
+--    six of them were not needed: customers would not have found it empty without them.
+--    When a van comes to collect bikes, the counting stops: what it takes away was not needed there either.
 CREATE OR REPLACE TABLE van_stops AS
-WITH lowest AS (
-    SELECT v.station_id, v.action, v.finished,
-           MIN(s.bikes) FILTER (s.ts_utc <= v.finished + INTERVAL 3 HOUR) AS lowest_3h,
-           MIN(s.bikes)                                                   AS lowest_day
-    FROM stops v
+WITH followed AS (
+    SELECT *, LEAST(finished + INTERVAL 24 HOUR,
+                    COALESCE(MIN(started) FILTER (action = 'pick up') OVER later, TIMESTAMP '2100-01-01')) AS until
+    FROM stops
+    WHERE bikes > 0
+    WINDOW later AS (PARTITION BY station_id ORDER BY started ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
+),
+lowest AS (
+    SELECT f.station_id, f.finished, MIN(s.bikes) AS bikes
+    FROM followed f
     JOIN station_status s
-      ON s.station_id = v.station_id
-     AND s.ts_utc > v.finished AND s.ts_utc <= v.finished + INTERVAL 24 HOUR
+      ON s.station_id = f.station_id AND s.ts_utc > f.finished AND s.ts_utc < f.until
      AND s.bikes + s.empty_docks > 0                    -- closed is not the same as empty
-    WHERE v.action = 'drop off'
+    WHERE f.action = 'drop off'
     GROUP BY ALL
 )
 SELECT
-    v.*,
-    CASE WHEN v.action = 'drop off' THEN GREATEST(0, v.bikes - l.lowest_3h)  END AS needed_3h,
-    CASE WHEN v.action = 'drop off' THEN GREATEST(0, v.bikes - l.lowest_day) END AS needed_day
-FROM stops v
-LEFT JOIN lowest l USING (station_id, action, finished)
-WHERE v.bikes > 0;
+    f.* EXCLUDE (until),
+    CASE WHEN f.action = 'drop off' THEN GREATEST(0, f.bikes - COALESCE(l.bikes, f.bikes)) END AS needed
+FROM followed f
+LEFT JOIN lowest l ON f.action = 'drop off' AND l.station_id = f.station_id AND l.finished = f.finished;

@@ -1,1 +1,1 @@
-[{"day_type":"weekday","stops":115.26666666666667,"bikes":1236.0,"needed":0.5648,"enough":0.2736},{"day_type":"weekend","stops":82.625,"bikes":714.0,"needed":0.4565,"enough":0.3207}]
+[{"day_type":"weekday","stops":79.6,"bikes":968.0,"needed":0.4923,"enough":0.1399,"days":15},{"day_type":"weekend","stops":52.125,"bikes":516.0,"needed":0.4122,"enough":0.199,"days":8}]

@@ -1,11 +1,11 @@
-"""What do TfL's own vans do today, and which of their stops could be swapped for better ones?
+"""What do TfL's own vans do today, and would other stops be better?
 
     python src/van_stops.py
 
 1. sql/05_van_stops.sql finds the stops in the collected data, because a van moves many bikes at once.
 2. When a van fills an empty station, do the customers come? Compared with other days at the same station and hour.
-3. Every real stop is done again: the same van, the same time and the same bikes. But if the station already has
-   ten bikes, the van drives on to a station within 2 km that needs them more.
+3. The collected weeks are played again with other decisions. What if the vans had stayed at home?
+   What if they had followed the forecast in src/forecast.py?
 
 It needs the full database, with every snapshot. The results are saved in van_stops and van_test.
 """
@@ -18,13 +18,31 @@ import numpy as np
 
 import config
 from build_database import read_sql
-from forecast import HOURS, coming_hours, look_ahead
+from forecast import HOURS, coming_hours, corrected, look_ahead
 from history import PER_HOUR, History
 from refill_plan import DETOUR, SPEED_KMH
 
 ENOUGH = 10                 # a station with this many bikes does not need more right now
-ALMOST_EMPTY = 2            # a station with this many or fewer does
-MAX_KM = 2                  # how far the van drives on, by road
+MAX_KM = 2                  # how far a van drives on, by road
+ARRIVAL = 2                 # snapshots before the first jump: what a driver could have known
+
+
+def false_alarms(db):
+    """How many groups of customers still look like a van that leaves bikes? The same rule on last year's journeys, which
+    have no vans in them. Every day is compared with the record of the other days. Returns a number per day."""
+    return dict(db.execute("""
+        WITH days AS (
+            SELECT station_id, slot::DATE AS day, MAX(bikes) AS most FROM customer_jumps
+            WHERE slot::DATE <= (SELECT MAX(start_time)::DATE FROM trips) GROUP BY ALL
+        ),
+        compared AS (
+            SELECT *, MAX(most) OVER (PARTITION BY station_id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+                                      EXCLUDE CURRENT ROW) AS other_days
+            FROM days
+        )
+        SELECT CASE WHEN isodow(day) >= 6 THEN 'weekend' ELSE 'weekday' END AS day_type,
+               COUNT(*) FILTER (most >= 5 AND most > COALESCE(other_days, 0)) / COUNT(DISTINCT day)
+        FROM compared GROUP BY 1 ORDER BY 1""").fetchall())
 
 
 def load_stops(db, world):
@@ -32,7 +50,7 @@ def load_stops(db, world):
     return [(world.row_of_time[started], world.row_of_time[finished], world.column_of_station[station_id], action, bikes, before)
             for station_id, action, started, finished, bikes, before in db.execute("""
                 SELECT station_id, action, started, finished, bikes, bikes_before FROM van_stops
-                ORDER BY finished, station_id""").fetchall() if station_id in world.column_of_station]
+                ORDER BY started, station_id""").fetchall() if station_id in world.column_of_station]
 
 
 def forecast_for_every_hour(world):
@@ -43,7 +61,7 @@ def forecast_for_every_hour(world):
         for hour in range(24):
             now = datetime(2026, 12, date, hour, 30)
             hours = (coming_hours(normal, now, HOURS) for normal in (world.taken, world.returned))
-            result[weekend, hour] = look_ahead(*hours, world.docks)[1]
+            result[weekend, hour] = corrected(look_ahead(*hours, world.docks)[1])
     return result
 
 
@@ -77,77 +95,65 @@ def bikes_taken_after_refills(world, stops):
     return np.array(list(result.values()))
 
 
-# ---- Four ways to choose where the bikes go. now: bikes at every station when the van comes.
+# ---- Three ways to decide. now: bikes at every station when the van arrives.
 
-def nowhere(world, t, station, load, now):
-    """What if the van had left no bikes at all? Shows what the vans are worth today."""
+def stay_at_home(world, t, station, load, now):
+    """What if there were no vans? No bikes are left and none are collected."""
     return None
 
 
-def rule_of_thumb(world, t, station, load, now):
-    """Ten bikes already? Drive on to the almost empty station where most trips would be lost."""
-    lost = world.coming_customers[t] * world.give_up[t]
-    lost[(now > ALMOST_EMPTY) | (world.km[station] > MAX_KM) | ~world.is_open[t]] = 0
-    return lost.argmax() if now[station] >= ENOUGH and lost.max() > 0 else station
+def ten_bikes_already(world, t, station, load, now):
+    """Ten bikes already? Drive on if the forecast says that the bikes win back more trips at a station nearby."""
+    return follow_the_forecast(world, t, station, load, now) if now[station] >= ENOUGH else station
 
 
-def trips_won_back(world, t, station, load, now):
-    """What the bikes are worth at every station within reach, judging from the forecast."""
+def follow_the_forecast(world, t, station, load, now):
+    """Ten bikes or not: go to the station within reach where the forecast says that the bikes win back most trips."""
     room = np.minimum(world.bikes[t] + world.free[t], world.docks)
     after = np.minimum(now + load, np.maximum(room, now))
     customers, rows = world.forecast[world.weekend[t], world.hour[t]], np.arange(len(now))
     won = (customers[rows, now] - customers[rows, after]) * world.give_up[t]
     won[(world.km[station] > MAX_KM) | ~world.is_open[t]] = 0
-    return won
-
-
-def with_forecast(world, t, station, load, now):
-    """Ten bikes already? Drive on to the station where the forecast says that the bikes win back most trips."""
-    return always_the_best(world, t, station, load, now) if now[station] >= ENOUGH else station
-
-
-def always_the_best(world, t, station, load, now):
-    """Ten bikes or not: drive on whenever the forecast says that the bikes win back more trips somewhere else."""
-    won = trips_won_back(world, t, station, load, now)
     return won.argmax() if won.max() > won[station] else station
 
 
-def replay(world, stops, choose):
-    """Do every real stop again, but let choose() decide where the bikes go.
-    Returns the trips won and lost per day compared with what really happened, and every move."""
-    visits, drop_offs = {}, {}
+def replay(world, stops, choose, strict=False):
+    """Play the collected weeks again, but let choose() decide where the bikes go.
+    Returns the trips won and lost per day compared with what really happened, and every stop that was moved.
+
+    When a station was full in reality, customers had to leave their bikes somewhere else. If bikes are missing there in
+    the replay, there is room. Do those customers come? Nobody knows, so there are two answers: with strict they do not."""
+    vans = {}
     for started, finished, station, action, load, _ in stops:
-        visits.setdefault(started, []).append((station, load if action == "pick up" else 0))
-        if action == "drop off":
-            drop_offs.setdefault(finished, []).append((station, load))
+        vans.setdefault(started, []).append((finished, station, action, load))
 
     extra = np.zeros(len(world.stations))       # bikes more (+) or fewer (-) than the station really had
     trips = {day: np.zeros(2) for day in world.day}
-    moves, on_the_way = [], []
+    moves, changes = [], []                     # changes: (row, station, bikes) that are on their way
     for t in range(len(world.bikes)):
         bikes, free, is_open, customers = world.bikes[t], world.free[t], world.is_open[t], world.customers[t]
-        for station, picked_up in visits.get(t, []):
-            # The next van takes extra bikes with it. If bikes are missing, it picks up fewer, but it never brings more.
-            extra[station] = min(extra[station] + picked_up, 0)
-        for move in [m for m in on_the_way if m[0] <= t]:
-            extra[move[1]] += move[2]
-            on_the_way.remove(move)
-
-        for station, load in drop_offs.get(t, []):
-            now = bikes + extra
-            for _, other, coming in on_the_way:
-                now[other] += coming
-            now[station] -= load                # before the van came
-            now = np.clip(np.round(now), 0, world.docks).astype(int)
-            new = choose(world, t, station, load, now)
-            if new is None:
-                extra[station] -= load
-            elif new != station:
-                leave = min(load, max(min(bikes[new] + free[new], world.docks[new]) - now[new], 0))
-                minutes = world.km[station, new] / SPEED_KMH * 60
-                extra[station] -= leave
-                on_the_way.append((t + max(1, math.ceil(minutes / 5)), new, leave))
-                moves.append((world.day[t], station, int(new), world.km[station, new]))
+        for finished, station, action, load in vans.get(t, []):
+            if choose is stay_at_home:
+                changes.append((finished, station, load if action == "pick up" else -load))
+                continue
+            # A van takes extra bikes with it. Where bikes are missing it collects fewer, but it never leaves more.
+            extra[station] = min(extra[station] + (load if action == "pick up" else 0), 0)
+            if action == "drop off":
+                arrival = max(t - ARRIVAL, 0)
+                now = world.bikes[arrival] + extra
+                for _, other, coming in changes:
+                    now[other] += coming
+                now = np.clip(np.round(now), 0, world.docks).astype(int)
+                new = choose(world, arrival, station, load, now)
+                if new != station:
+                    room = min(world.bikes[arrival, new] + world.free[arrival, new], world.docks[new]) - now[new]
+                    leave = min(load, max(room, 0))
+                    minutes = world.km[station, new] / SPEED_KMH * 60
+                    changes += [(finished, station, -leave), (t + max(1, math.ceil(minutes / 5)), new, leave)]
+                    moves.append((world.day[t], station, int(new), world.km[station, new]))
+        for change in [c for c in changes if c[0] <= t]:
+            extra[change[1]] += change[2]
+            changes.remove(change)
 
         # Nobody can take a bike that is not there, or leave one without a free dock.
         extra = np.where(is_open, np.clip(extra, -bikes, free), extra)
@@ -157,8 +163,8 @@ def replay(world, stops, choose):
         turned_away = np.where(is_open & (bikes > 0) & (bikes + extra <= 0), customers, 0)
         trips[world.day[t]] += served @ world.give_up[t], turned_away @ world.give_up[t]
         extra -= served
-        # A full station has room now if bikes are missing, so bikes that could not be returned are returned.
-        extra += np.where(is_open & (extra < 0) & (free == 0), np.minimum(-extra, world.returns[t]), 0)
+        if not strict:
+            extra += np.where(is_open & (extra < 0) & (free == 0), np.minimum(-extra, world.returns[t]), 0)
     return trips, moves
 
 
@@ -174,14 +180,18 @@ def main(database):
     db.execute(read_sql("05_van_stops.sql"))
     kinds = dict(db.execute("SELECT day, day_type FROM days").fetchall())
 
-    print("Per day                   stops   bikes   needed in 3 hours   needed in a day   ten bikes there already")
-    for day_type, action, stops, bikes, soon, later, enough in db.execute(f"""
-            SELECT day_type, action, COUNT(*) / n, SUM(bikes) / n, SUM(needed_3h) / SUM(bikes), SUM(needed_day) / SUM(bikes),
+    print("Per day                   stops   bikes   needed within a day   ten bikes there already")
+    for day_type, action, stops, bikes, needed, enough in db.execute(f"""
+            SELECT day_type, action, COUNT(*) / n, SUM(bikes) / n, SUM(needed) / SUM(bikes),
                    AVG(CASE WHEN bikes_before >= {ENOUGH} THEN 1.0 ELSE 0 END)
             FROM van_stops JOIN (SELECT day_type, COUNT(*) AS n FROM days GROUP BY 1) USING (day_type)
             GROUP BY day_type, action, n ORDER BY 1, 2""").fetchall():
-        shares = f"{soon:20.0%}{later:18.0%}{enough:26.0%}" if action == "drop off" else ""
+        shares = f"{needed:22.0%}{enough:26.0%}" if action == "drop off" else ""
         print(f"{day_type + ', ' + action:22}{stops:9.0f}{bikes:8.0f}{shares}")
+
+    alarms = false_alarms(db)
+    print("Drop-offs that are probably groups of customers: "
+          + ", ".join(f"{number:.0f} a {day_type}" for day_type, number in alarms.items()) + ".")
 
     world = History(db)
     world.km = world.metres / 1000 * DETOUR
@@ -194,22 +204,28 @@ def main(database):
         print(f"\nBikes taken in the three hours after a van filled an empty station: {after_van:,.0f}. On other days at the same "
               f"stations and hours: {other_days:,.0f}. That is {after_van / other_days:.0%} ({low:.0%} to {high:.0%}).")
 
-    db.execute("""CREATE OR REPLACE TABLE van_test (rule VARCHAR, day_type VARCHAR, stops DOUBLE, moved DOUBLE,
-                  won DOUBLE, lost DOUBLE, low DOUBLE, high DOUBLE, km DOUBLE)""")
-    print("\nTrips per day compared with today    stops moved     won    lost   difference   95% interval   km")
-    for rule in (nowhere, rule_of_thumb, with_forecast, always_the_best):
-        trips, moves = replay(world, stops, rule)
+    db.execute("""CREATE OR REPLACE TABLE van_test (rule VARCHAR, day_type VARCHAR, stops DOUBLE, moved DOUBLE, km DOUBLE,
+                  strict BOOLEAN, trips DOUBLE, low DOUBLE, high DOUBLE)""")
+    print("\nTrips a day compared with today          stops moved     km     trips (95% interval)     if counted strictly")
+    for rule in (stay_at_home, ten_bikes_already, follow_the_forecast):
+        name = rule.__name__.replace("_", " ")
+        played = {strict: replay(world, stops, rule, strict) for strict in (False, True)}
         for day_type in sorted(set(kinds.values())):
-            days = np.array([trips[day] for day in kinds if kinds[day] == day_type])
-            here = [m for m in moves if kinds[m[0]] == day_type]
-            today = sum(s[3] == "drop off" and kinds[world.day[s[1]]] == day_type for s in stops) / len(days)
-            won, lost = days.mean(axis=0)
-            low, high = interval(days, lambda x: (x[0] - x[1]) / len(days))
-            km = sum(m[3] for m in here) / len(days)
-            name = rule.__name__.replace("_", " ")
-            db.execute("INSERT INTO van_test VALUES (?,?,?,?,?,?,?,?,?)", [name, day_type, today, len(here) / len(days), won, lost, low, high, km])
-            print(f"{name + ', ' + day_type:34}{len(here) / len(days):6.0f} of {today:3.0f}{won:8.0f}{lost:8.0f}{won - lost:13.0f}"
-                  f"{f'{low:.0f} to {high:.0f}':>15}{km:5.0f}")
+            days = [day for day in kinds if kinds[day] == day_type]
+            today = sum(s[3] == "drop off" and world.day[s[0]] in days for s in stops) / len(days)
+            line = ""
+            for strict, (trips, moves) in played.items():
+                here = [m for m in moves if m[0] in days]
+                km = sum(m[3] for m in here) / len(days)
+                per_day = np.array([trips[day] for day in days])
+                gain = (per_day[:, 0] - per_day[:, 1]).mean()
+                low, high = interval(per_day, lambda x: (x[0] - x[1]) / len(days))
+                db.execute("INSERT INTO van_test VALUES (?,?,?,?,?,?,?,?,?)",
+                           [name, day_type, today, len(here) / len(days), km, strict, gain, low, high])
+                if not strict:
+                    line = f"{len(here) / len(days):6.0f} of {today:3.0f}{km:7.0f}"
+                line += f"{gain:9.0f} {f'({low:.0f} to {high:.0f})':17}"
+            print(f"{name + ', ' + day_type:38}{line}")
     db.close()
 
 

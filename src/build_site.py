@@ -68,18 +68,17 @@ QUERIES = {
         SELECT day_type, shift, area, van, days, promised, won, lost_at_source
         FROM plan_test WHERE promised > 0 ORDER BY day_type, shift, area, van""",
     "vans_today": f"""
-        SELECT v.day_type, COUNT(*) / d.n AS stops, round(SUM(v.bikes) / d.n) AS bikes,
-               round(SUM(needed_day) / SUM(v.bikes), 4) AS needed,
-               round(COUNT(*) FILTER (bikes_before >= {ENOUGH}) / COUNT(*), 4) AS enough
+        SELECT v.day_type, COUNT(*) / d.n AS stops, round(SUM(v.bikes) / d.n) AS bikes, round(SUM(needed) / SUM(v.bikes), 4) AS needed,
+               round(COUNT(*) FILTER (bikes_before >= {ENOUGH}) / COUNT(*), 4) AS enough, d.n AS days
         FROM van_stops v JOIN (SELECT day_type, COUNT(*) AS n FROM days GROUP BY day_type) d USING (day_type)
         WHERE action = 'drop off' GROUP BY v.day_type, d.n ORDER BY v.day_type""",
     "van_test": """
-        SELECT rule, day_type, round(moved, 2) AS moved, round(won - lost, 2) AS net, round(low, 2) AS low, round(high, 2) AS high,
-               round(km, 2) AS km
-        FROM van_test ORDER BY ALL""",
+        SELECT rule, day_type, round(ANY_VALUE(stops), 2) AS stops, round(ANY_VALUE(moved), 2) AS moved,
+               round(MIN(trips), 2) AS least, round(MAX(trips), 2) AS most
+        FROM van_test GROUP BY rule, day_type ORDER BY rule, day_type""",
     "van_habits": """
         SELECT v.day_type || '-' || v.station_id AS id, v.day_type, v.station_id, s.name, COUNT(*) AS stops,
-               SUM(v.bikes) AS bikes, SUM(v.bikes - needed_day) AS not_needed
+               SUM(v.bikes) AS bikes, SUM(v.bikes - needed) AS not_needed
         FROM van_stops v JOIN station_summary s USING (station_id)
         WHERE action = 'drop off' GROUP BY v.day_type, v.station_id, s.name
         HAVING stops >= 3 AND not_needed >= 10 ORDER BY v.day_type, not_needed DESC, s.name""",
