@@ -2,7 +2,9 @@
 
 **How many trips does London's bike-sharing system lose at empty stations, where and when, and what would help?**
 
-An end-to-end project on live data from Transport for London (TfL): a collector in the cloud, a SQL database, an analysis, a refill plan that is tested on days it has not seen, an interactive page, and an AI assistant that is built but not yet run with a live model.
+An end-to-end project on live data from Transport for London (TfL): a collector in the cloud, a SQL database, an analysis of the lost trips, a live forecast, a refill plan that is tested on days it has not seen, an interactive page, and an AI assistant that is built but not yet run with a live model.
+
+**[Open the interactive page](https://antonbjerke.github.io/urban-mobility-intelligence/)**. Nothing to install.
 
 > **Ongoing project:** I am working on this during my holiday in December 2026, and it is updated as I go.
 >
@@ -21,14 +23,15 @@ Nobody can see what a customer does at an empty station, so this is a middle est
 What it means for the operations manager:
 
 1. **Point customers to the nearest bike.** For 57% of the lost trips there is one within 300 metres in a straight line. Roughly 4 in 10 customers already go on by themselves. A sign at the station is a cheap way to try to get more of them to do it, first at Waterloo Station 3, Imperial College and River Street.
-2. **Use the refill plan when a van has time to spare.** TfL's vans moved about 1,000 bikes on a weekday in 2025, judged from bikes that start from another station than they ended at. The loss is what remains after that. The plan adds stops to today's rounds. Whether some of today's stops could be swapped for better ones is a question for the next version.
-3. **Do not buy more vans for this.** The best extra van wins back about 12 trips in a six-hour shift, or £2 an hour in fares. A driver alone costs about £20 an hour. Even if every customer gives up at an empty station, and the plan is made for that, it is about £5.
+2. **Leave no bikes at a station that already has ten.** TfL's vans do that at 27% of their stops on weekdays. If they drove on to an almost empty station within 2 km, the same vans would win back about 37 more trips a weekday. The extra driving costs about £1.40 in wages per trip, and a trip earns £1.07. [How it was tested](#what-tfls-own-vans-do-today)
+3. **Do not buy more vans for this.** Two extra vans that follow a tested plan win back about 29 trips a weekday, for about £25 in wages per trip. The best one wins back about 12 trips in a six-hour shift, or £2 an hour in fares. Even if every customer gives up at an empty station, and the plan is made for that, it is about £5 an hour. A driver costs about £20.
 4. **Test the refills on the street first.** Pick two similar groups of stations, too far apart to walk between. Refill one of them, swap every week, keep today's rounds unchanged, and count the trips. Time without bikes falls wherever a van unloads, so it proves nothing by itself.
 
 | What the data shows | What it means for operations |
 |---|---|
 | The 20 worst stations stand for only 12% of the loss. Half of it is spread over 146 stations | Fixing a short list of stations is not enough. Vans need a list by time of day |
 | 24% of the lost trips are on weekdays between 08:00 and 10:00 | Bikes have to be in place before 08:00 |
+| Without the stops that TfL's vans make today, about 330 more trips would be lost on a weekday | The vans matter. The question is where they stop, not how many they are |
 | On weekdays, 31% of the lost trips before noon are in the centre, and 67% after 18:00 | Stations outside the centre need bikes for the way in, the centre for the way home |
 | Exhibition Road, Knightsbridge loses 39 trips a week. It fills up on weekday mornings, and vans take bikes away (about 37 a day in 2025). Between 19:00 and 20:00 it is empty 41% of the time | Bring ten bikes at about 17:00. That covers about half of the customers who meet an empty station later that day. Earlier helps less: at 14:00 there is not room for ten more |
 | Westminster loses the most trips (990 a week), Hammersmith and Fulham the largest share of its own trips (4.8%) | A ranking in trips and a ranking in percent point at different areas, so the page shows both |
@@ -113,6 +116,33 @@ A plan always looks good on the days it was made from. `src/check_plan.py` there
 
 So the page shows the tested number, not the promise. One setting, at most 3 km between two stops, was chosen after looking at this test, so the result may be a little too good. In the other direction, a refill is only counted for three hours. The test shows whether the bikes would have been in the right place. It cannot show whether the customers would have come: only a trial on the street can. Each shift is planned on its own, so the shifts cannot be added up.
 
+### Do the customers come when a station is refilled?
+
+Everything here assumes that a refilled station gets its normal customers. TfL's own vans test that every day. After a van had filled an empty station, 2,849 bikes were taken there in the next three hours. On other days at the same stations and hours it was 2,753. That is 103% (95% interval 93 to 113%), so the customers do come.
+
+---
+
+## What TfL's own vans do today
+
+TfL's feed does not say where the vans are, but a van moves many bikes at once. `sql/05_van_stops.sql` finds every time a station gets or loses at least five bikes in five minutes, far more than its customers explain. The result fits TfL's journey files from 2025, where a bike that ends one trip at A and starts the next at B was carried there: about as many bikes a day, and mostly at the same stations (correlation 0.79).
+
+On an average weekday the vans leave 1,200 bikes at 115 stops. 56% of the bikes were needed within a day: without them the station would have run out. But 27% of the stops were at a station that already had ten bikes.
+
+So `src/van_stops.py` does every real stop again, at the same time and with the same bikes, but lets a rule choose the station. Trips that are lost at the first station are subtracted, and a van that comes later never makes up for the missing bikes:
+
+| Where should the bikes go? | Stops that change | Extra driving | Trips won back a weekday |
+|---|---|---|---|
+| Ten bikes already? Drive on to the almost empty station within 2 km that will lose most trips | 28 of 115 | 40 km | **37** (31 to 44) |
+| The same, but the forecast chooses the station | 28 of 115 | 41 km | 39 (33 to 46) |
+| Follow the forecast at every stop, ten bikes or not | 100 of 115 | 135 km | 40 (21 to 61) |
+| For comparison: two extra vans that follow the refill plan | | 36 hours of work | 29 |
+
+![What the vans do today, and what one more trip costs](docs/page_vans.png)
+
+The simple rule does almost as well as the forecast, with a third of the driving, and a driver can remember it. It is a simplification: in the morning rush even a station with ten bikes can run out within an hour. The limits (ten bikes, two bikes, 2 km) were chosen after looking at the data, but every other choice I tried (6 to 15 bikes, 0 to 4 bikes, 1 to 3 km) also won back trips, in both halves of the period. With at most 1 km the driving costs no more than the trips earn, but then only about 15 trips a weekday are won back.
+
+There may be reasons for these stops that the data does not show, such as emptying the van at the end of a shift. Ask the drivers before anything is changed.
+
 ---
 
 ## What is built so far
@@ -142,7 +172,7 @@ The collector is built to run unattended: network errors, API errors and unexpec
 
 ### Database (`src/build_database.py` and `sql/`)
 
-Python decides which files are new. SQL does the rest, in four files that run in order:
+Python decides which files are new. SQL does the rest, in four files that run in order. A fifth finds the van stops:
 
 | File | What it does |
 |---|---|
@@ -150,6 +180,7 @@ Python decides which files are new. SQL does the rest, in four files that run in
 | `02_load_snapshots.sql` | Reads the compressed JSON snapshots into clean tables |
 | `03_load_trips.sql` | Reads TfL's journey files and works out which station each journey belongs to today |
 | `04_summary.sql` | Calculates lost trips, rankings, spare bikes and the refill list |
+| `05_van_stops.sql` | Finds the stops of TfL's own vans, and how many of their bikes were needed |
 
 Snapshots that are already loaded are skipped, and damaged ones are reported and tried again next time. Everything else is rebuilt, so running it twice gives the same result. `src/boroughs.py` works out which borough a station is in from its coordinates.
 
@@ -163,9 +194,28 @@ Turns the analysis into a schedule: for every shift, where each van picks up bik
 - Stations are counted one by one, although a refill also helps the stations next to it
 - Driving speed, time per stop and van size are assumptions at the top of the file
 
+### Live forecast (`src/forecast.py`)
+
+Reads TfL's feed and tells which stations will be empty in an hour, how many customers will find them empty in the next three hours, and how many bikes to bring.
+
+It works backwards from the end, one small step at a time, the way a bank prices an option in a binomial tree. At the end the answer is known: a station with no bikes is empty. One step earlier, the answer is the average of what can happen in that step: a customer takes a bike, a bike is returned, or nothing happens. How often that happens comes from last year's journeys, so nothing is trained.
+
+`src/check_forecast.py` tests it on every hour of the collected weeks:
+
+- **Can the chance be trusted?** When it says about 75%, the station is empty 69% of the time. When it says about 35%, it is 29%
+- **Does it see new empty stations coming?** With a warning at 30% it finds 41% of them, and 30% of the warnings are right. Assuming that nothing changes finds none
+- **Does it help a van?** A list of 20 stations to drive to catches 23% of the trips that are lost in the hours after, on weekdays. The busiest of those that are empty right now catch 16%, and a perfect list 41%
+- **Is machine learning better?** A little. The average squared error in the last week was 0.028 for a model trained on the weeks before (gradient boosting), 0.030 for the forecast and 0.041 for assuming that nothing changes. I use the one that can be explained
+
+It knows weekdays and weekends, but not holidays or the weather. In the last days before Christmas there were fewer customers, and it warned too often.
+
 ### Interactive page (`docs/`)
 
-A page anyone can click through without installing anything: the map hour by hour, the refill plan, areas, every single station, and a what-if view. It is plain HTML and JavaScript that reads JSON files written by `src/build_site.py`.
+A page anyone can click through without installing anything: the map hour by hour, the live forecast, the vans, the areas, every single station, and a what-if view. It is plain HTML and JavaScript that reads JSON files written by `src/build_site.py`. The forecast runs in the visitor's browser (`docs/forecast.js`), and a test checks that it gives the same answers as the one in Python.
+
+![The live forecast: which stations are empty, and where to bring bikes first](docs/page_right_now.png)
+
+*An ordinary morning, Tuesday 8 December at 07:30. The forecast said that 53 stations would be empty an hour later, and it was 54. Eight of the ten stations in the list ran out within three hours.*
 
 ![Refill plan: a timed route for each van, and what it won back on days it had not seen](docs/page_refill_plan.png)
 
@@ -275,6 +325,8 @@ TfL BikePoint API
   Summary layer  lost trips per station, hour and day
         │
         ├──▶ Refill plan ──▶ Test on hidden weeks
+        ├──▶ TfL's van stops ──▶ The same stops with better rules
+        ├──▶ Forecast ◀── TfL BikePoint API, right now
         │
         ├──▶ Interactive page (docs/)
         └──▶ Dashboard (Streamlit) with AI assistant (question to SQL)
@@ -295,9 +347,10 @@ TfL BikePoint API
 - [x] Dashboard with views for station managers, borough managers and operations
 - [x] Interactive page that works without installation
 - [x] AI assistant: ask questions in plain English, answered with SQL on the data (tested with a stand-in model)
+- [x] The stops of TfL's own vans, and which of them could be swapped for better ones
+- [x] Forecast from live data: which stations will be empty in an hour
 - [ ] Run the assistant's exam with the live model
-- [ ] Compare the plan's stops with the stops that TfL's vans make today: which ones could be swapped?
-- [ ] Forecast from live data: which stations will be empty in an hour?
+- [ ] Teach the forecast about holidays and weather
 
 ---
 
@@ -319,6 +372,7 @@ The results are in the repository (`docs/data/` and `data/summary.duckdb`), so n
 ```bash
 streamlit run dashboard/app.py       # the dashboard
 python -m http.server -d docs        # the interactive page: open http://localhost:8000
+python src/forecast.py               # where are bikes needed right now?
 ```
 
 ### Try the pipeline with demo data
@@ -346,7 +400,10 @@ python src/build_database.py         # raw files -> tables -> refill plan
 python src/check_data.py             # what to look at before trusting the results
 python src/check_plan.py             # test the plan on hidden weeks (needs at least two weeks)
 python src/check_giving_up.py        # do customers go on to the next station?
+python src/van_stops.py              # what do TfL's vans do today, and what could they do better?
+python src/check_forecast.py         # test the forecast on every collected hour
 python src/build_site.py             # write the data files for the page
+python src/export_summary.py         # copy the results to a small database for the dashboard
 ```
 
 ### The AI assistant
@@ -366,17 +423,18 @@ The tests build a tiny database where every expected number can be worked out by
 
 The collector runs around the clock on a Google Cloud e2-micro, a very small server (1 GB of memory). It runs as a systemd service: Linux starts it at boot and restarts it if it crashes. The service definition is in `deploy/collector.service` (change the user name and paths to match the server).
 
-The database is built on the same small server with `python src/build_database.py --low-memory`, and copied to a computer with more memory for the tests of the plan and the estimate. `python src/export_summary.py` then copies the summary tables to a file of about 5 MB. That file is all the page and the dashboard need.
+The database is built on the same small server with `python src/build_database.py --low-memory`, and copied to a computer with more memory for the tests. The small database from `src/export_summary.py` is about 6 MB, and that is all the dashboard and the forecast need.
 
 ---
 
 ## Assumptions
 
-All of them are in `src/config.py` and at the top of `src/refill_plan.py`.
+Most of them are in `src/config.py` and at the top of `src/refill_plan.py`.
 
 - **Income per trip:** £1.07, TfL's cycle hire income divided by the number of hires in 2025/26.
 - **Customers who give up:** 0.194% per metre to the nearest bike in a straight line (the study gives a margin of 0.069), measured in Paris.
 - **Vans:** 20 bikes, 15 km/h on average, at most 3 km between two stops, 3 minutes per stop and 30 seconds per bike. A refill is counted for three hours.
+- **The rule for today's vans:** ten bikes are enough, at most two is almost empty, and a van drives on at most 2 km. These are at the top of `src/van_stops.py`.
 - **Driver:** about £20 an hour, which is the London Living Wage (£15.45) plus tax, pension and holiday. The van itself is not included.
 - **Zones:** central is within 3.5 km of Charing Cross, inner within 6 km, outer beyond that.
 - **Gaps in the collection** are left out, not guessed: a snapshot never counts for more than 10 minutes. Time when a station is closed counts as time without loss.
