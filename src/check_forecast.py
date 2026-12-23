@@ -114,14 +114,17 @@ def check(database):
           ", ".join(f"{right_correction(chance, empty_later, has_bikes & (week != w)[:, None]):.2f}" for w in np.unique(week)
                     if (has_bikes & (week != w)[:, None] & (chance > 0)).any()))
 
-    print("\n2. Can the chance be trusted?\n   the forecast says    it happened    number of forecasts")
+    print("\n2. Can the chance be trusted? Stations that still have bikes"
+          "\n   the forecast says    they ran out    number of forecasts")
     for low in np.arange(0, 1, 0.1):
-        group = known & (chance >= low) & (chance < low + 0.1 + (low > 0.85))
+        group = has_bikes & (chance >= low) & (chance < low + 0.1)
         if not group.any():
             continue
         says, happened = chance[group].mean(), empty_later[group].mean()
         save("trust", f"{says:.2f}", happened)
         print(f"{says:17.0%}{happened:15.0%}{group.sum():20,}")
+    already = known & empty_now
+    print(f"   Stations that are empty now: it says {chance[already].mean():.0%}, and {empty_later[already].mean():.0%} were empty an hour later.")
 
     warned, came = has_bikes & (chance >= WARNING), has_bikes & empty_later
     found, right = empty_later[warned].sum() / came.sum(), empty_later[warned].mean()

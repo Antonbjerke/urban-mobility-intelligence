@@ -10,7 +10,7 @@ At the end the answer is known. One step earlier the answer is the average of wh
 a customer takes a bike, a bike is returned, or nothing happens.
 
 One number is learned from the collected weeks. A station that still has bikes runs out less often than this says,
-because vans come, and because fewer customers come than last year at the busiest times. src/check_forecast.py measures it.
+because it often has a quieter day than the average one. src/check_forecast.py measures how much less often.
 """
 import sys
 from datetime import datetime, timedelta
