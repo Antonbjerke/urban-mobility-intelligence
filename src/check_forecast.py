@@ -83,13 +83,18 @@ def machine_learning(world, rows, known, empty_later, chance):
 def check(database):
     db = duckdb.connect(database)
     world = History(db)
-    rows = np.array([t for t in np.flatnonzero(world.minute < 5) if t + PER_HOUR < len(world.day)])
+    db.execute("CREATE OR REPLACE TABLE forecast_test (test VARCHAR, name VARCHAR, value DOUBLE)")
+    rows = np.flatnonzero(world.minute < 5)
+    rows = rows[rows + PER_HOUR < len(world.day)]
+    if len(rows) == 0:
+        print("Not enough data: the test needs more than one hour.")
+        db.close()
+        return
     later = rows + PER_HOUR
     known = world.is_open[rows] & world.is_open[later]
     empty_now, empty_later = world.is_empty[rows], world.is_empty[later]
     chance, lost = ask_forecast(world, rows)
 
-    db.execute("CREATE OR REPLACE TABLE forecast_test (test VARCHAR, name VARCHAR, value DOUBLE)")
     def save(test, name, value):
         db.execute("INSERT INTO forecast_test VALUES (?, ?, ?)", [test, name, float(value)])
 

@@ -8,10 +8,12 @@ import json
 import build_database
 import build_site
 import check_data
+import check_forecast
 import check_plan
 import duckdb
 import export_summary
 import pytest
+import van_stops
 from boroughs import find_borough, find_zone, load_boroughs
 from conftest import station
 
@@ -97,7 +99,8 @@ def test_data_check_runs_on_a_small_database(database, capsys):
 
 
 def test_small_export_has_the_same_numbers(database, tmp_path):
-    check_plan.check(database)
+    for add_results in (check_plan.check, van_stops.main, check_forecast.check):
+        add_results(database)
     small = str(tmp_path / "summary.duckdb")
     export_summary.export(database, small)
     query = "SELECT SUM(lost_gbp_week), SUM(trips_week) FROM station_summary"
