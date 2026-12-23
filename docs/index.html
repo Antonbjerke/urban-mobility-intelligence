@@ -21,14 +21,15 @@
 
   <ul class="bk-do" aria-label="What to do about it">
     <li><b>Point customers to the nearest bike</b> For <span data-draw="walkable" data-source="totals" data-field="low" data-row="0">…</span> of the lost trips there is one within 300 m. Roughly 4 in 10 customers already walk on by themselves. Test if a sign gets more of them to do it, first at <span data-draw="signs">…</span>.</li>
-    <li><b>Use the plan for spare van time</b> Judging from TfL’s journey files, vans moved about <span data-draw="moved" data-source="totals" data-field="moved" data-row="0">…</span> bikes a weekday in 2025. The <button class="bk-link" data-plan>refill plan</button> shows which extra stops win back most.</li>
-    <li><b>Do not buy more vans</b> The best extra van wins back about <span data-draw="besthour" data-source="best_van" data-field="per_hour" data-row="0">…</span> an hour in fares. A driver alone costs about £20 an hour.</li>
+    <li><b>Leave no bikes where there are ten already</b> <button class="bk-link" data-go="vans">TfL’s vans</button> do that at <span data-draw="toomany" data-source="vans_today" data-field="enough">…</span> of their stops. If they drove on to an almost empty station within 2 km, about <span data-draw="swapwon" data-source="van_test" data-field="net">…</span> more trips a weekday would be won back. Each costs about <span data-draw="swapcost" data-source="van_test" data-field="km">…</span> in extra driving time.</li>
+    <li><b>Do not buy more vans</b> Two extra vans would win back about <span data-draw="extratwo" data-source="plan_test" data-field="won">…</span> trips a weekday. Each would cost about <span data-draw="extracost" data-source="plan_test" data-field="won">…</span> in wages, and earn about £1.</li>
     <li><b>Test the refills on the street first</b> Take two similar groups of stations, refill one of them, swap every week, and count the trips.</li>
   </ul>
 
   <div class="bk-tabs" role="tablist" aria-label="Views">
     <button role="tab" data-tab="map" aria-selected="true">Map</button>
-    <button role="tab" data-tab="vans" aria-selected="false">Refill plan</button>
+    <button role="tab" data-tab="now" aria-selected="false">Right now</button>
+    <button role="tab" data-tab="vans" aria-selected="false">Vans</button>
     <button role="tab" data-tab="areas" aria-selected="false">Areas</button>
     <button role="tab" data-tab="station" aria-selected="false">Station</button>
     <button role="tab" data-tab="whatif" aria-selected="false">What if?</button>
@@ -64,8 +65,76 @@
     </div>
   </section>
 
+  <section class="bk-tab" id="now" hidden>
+    <div class="bk-split">
+      <div class="bk-card" id="live">
+        <h2 data-draw="liveline">…</h2>
+        <div class="bk-row between"><p class="bk-muted" data-draw="livetime">…</p><button class="bk-btn" id="read-again">Read again</button></div>
+        <div class="bk-legend" data-draw="livekey"></div>
+        <div class="bk-draw" data-draw="livemap" style="min-height:240px"></div>
+      </div>
+      <div class="bk-card" id="bring-first">
+        <h2>Bring bikes here first</h2>
+        <p class="bk-muted">Where most trips will be lost in the next three hours if no van comes.</p>
+        <div class="bk-scroll">
+          <table>
+            <thead><tr><th>Station</th><th class="n">Bikes now</th><th class="n">Empty in an hour</th><th class="n">Bring</th></tr></thead>
+            <tbody data-draw="liverows"></tbody>
+          </table>
+        </div>
+        <div><button class="bk-btn" id="more-live">Show more</button></div>
+      </div>
+    </div>
+    <details class="bk-muted">
+      <summary>How the forecast works, and how good it is</summary>
+      <p>It starts with the number of bikes right now, read from TfL’s live feed. From there it goes minute by minute: a customer may take a bike, or a bike may be returned, as often as on a normal day at that station and hour one year earlier. That gives the chance of every number of bikes an hour later. It runs in your browser.</p>
+      <p>It was tested on every hour of the collected weeks, which it had never seen. When it said about 75%, the station was empty <span data-draw="ftrust" data-source="forecast_test" data-field="value">…</span> of the time. A van can only reach some of the stations in time, so a list of 20 was tested as well: on weekdays the forecast’s list caught <span data-draw="flist" data-source="forecast_test" data-field="value">…</span> of the trips that were lost in the hours after. The 20 busiest of the stations that were empty at that moment caught <span data-draw="fempty" data-source="forecast_test" data-field="value">…</span>, and a perfect list would have caught <span data-draw="fperfect" data-source="forecast_test" data-field="value">…</span>.</p>
+      <p>It knows weekdays and weekends, but not holidays or the weather. In the last days before Christmas there were fewer customers than on a normal day, and it warned too often.</p>
+    </details>
+  </section>
+
   <section class="bk-tab" id="vans" hidden>
+    <div class="bk-card" id="today">
+      <div class="bk-row between"><h2 data-draw="todayline" data-source="van_test">…</h2>
+        <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div></div>
+      <div class="bk-kpis">
+        <div><b data-draw="tstops" data-source="vans_today" data-field="stops">…</b><span>stops a day where vans leave bikes</span></div>
+        <div><b data-draw="tbikes" data-source="vans_today" data-field="bikes">…</b><span>bikes left a day</span></div>
+        <div><b data-draw="tneeded" data-source="vans_today" data-field="needed">…</b><span>of those bikes were needed within a day</span></div>
+        <div><b data-draw="tenough" data-source="vans_today" data-field="enough">…</b><span>of the stops were at a station that already had ten bikes</span></div>
+      </div>
+      <p data-draw="todaytest" data-source="van_test">…</p>
+      <div class="bk-split">
+        <div class="bk-tab">
+          <h3>Stops to question first</h3>
+          <p class="bk-muted">Counted on the <span data-draw="tdays" data-source="plan_test">…</span> of the collected weeks. Some of these are places where vans collect bikes in the morning rush, so an almost full van may have to stop there. Ask the drivers before anything is changed.</p>
+          <div class="bk-scroll">
+            <table data-source="van_habits" data-row-key="id">
+              <thead><tr><th data-field="name">Station</th><th class="n" data-field="stops">Stops</th><th class="n" data-field="too_many">Ten bikes already</th><th class="n" data-field="there">Bikes there then</th></tr></thead>
+              <tbody data-draw="habitrows"></tbody>
+            </table>
+          </div>
+          <div><button class="bk-btn" id="more-habits">Show more</button></div>
+        </div>
+        <div class="bk-tab bk-first">
+          <h3>What one more trip costs</h3>
+          <table>
+            <thead><tr><th>Choice</th><th class="n">Trips won back a day</th><th class="n">Extra wages per trip</th></tr></thead>
+            <tbody data-draw="choices" data-source="van_test"></tbody>
+          </table>
+          <p class="bk-muted">A trip earns about £1.07.</p>
+          <p class="bk-muted" data-live>Where the bikes should go instead changes from hour to hour. <button class="bk-link" data-go="now">Right now</button> shows it live.</p>
+        </div>
+      </div>
+      <details class="bk-muted">
+        <summary>How the stops were found, and how the rule was tested</summary>
+        <p>TfL’s live feed does not say where the vans are. But a van moves many bikes at once: a station that gets or loses at least five bikes in five minutes, far more than its customers explain, had a visit. Found this way, the busiest van stops are the same as in TfL’s journey files from the year before, where a bike that ends one trip at A and starts the next at B was carried there.</p>
+        <p>Needed: the station would have run out without the bike, within a day and before the next van came.</p>
+        <p>The test: every real stop was done again, at the same time and with the same bikes. If the station already had ten bikes, the van drove on to the station within 2 km that had at most two bikes and would lose most trips. Trips that were lost at the first station are subtracted. The numbers ten, two and 2 km were chosen after looking at the data, but every other choice that was tried also won back trips. Other days from the same weeks would give between <span data-draw="tlow" data-source="van_test" data-field="low">…</span> and <span data-draw="thigh" data-source="van_test" data-field="high">…</span> trips. Following the forecast at every single stop would win back about <span data-draw="alwaysbest" data-source="van_test" data-field="net">…</span> trips a weekday, but the vans would drive three times as far. So the simple rule is the better deal.</p>
+      </details>
+    </div>
     <div class="bk-card" id="best">
+      <h2>Is a van free? The best extra round</h2>
       <div class="bk-row">
         <div class="bk-seg" role="group" aria-label="Day type"><button data-set="day=weekday" aria-pressed="true">Weekday</button><button data-set="day=weekend" aria-pressed="false">Weekend</button></div>
         <div class="bk-seg" role="group" aria-label="Shift"><button data-set="shift=morning" aria-pressed="true">05:00 to 11:00</button><button data-set="shift=midday" aria-pressed="false">11:00 to 17:00</button><button data-set="shift=evening" aria-pressed="false">17:00 to 23:00</button></div>
@@ -73,7 +142,7 @@
         <select class="dash-select" data-draw="areapick" aria-label="Area" data-source="boroughs"></select>
       </div>
       <div id="plan" class="bk-tab">
-        <h2 data-draw="planline" data-source="plan_sum">…</h2>
+        <h3 data-draw="planline" data-source="plan_sum">…</h3>
         <div class="bk-kpis" id="plan-kpis">
           <div><b data-draw="pwon" data-source="plan_sum" data-field="won" data-row="0">…</b><span>trips won back a day, tested on other days than the plan was made from</span></div>
           <div><b data-draw="phour" data-source="plan_sum" data-field="per_hour" data-row="0">…</b><span>per van hour. A driver alone costs about £20</span></div>
@@ -257,6 +326,7 @@
 <noscript><p>This page needs JavaScript to draw the map and the charts. The results are also in the <a href="https://github.com/Antonbjerke/urban-mobility-intelligence">README on GitHub</a>.</p></noscript>
 <script src="d3.min.js"></script>
 <script src="dash.js"></script>
+<script src="forecast.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

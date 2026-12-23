@@ -37,12 +37,13 @@ a { color: inherit; }
 .bk-tabs button:hover { color: var(--color-fg); }
 .bk-tabs button[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--font-weight-medium); }
 .bk button:focus-visible, .bk select:focus-visible, .bk input:focus-visible, .bk [tabindex]:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+@media (max-width: 480px) { .bk-tabs button { padding: 10px 6px; font-size: 14px; } }        /* all tabs fit on a phone */
 .bk-tab { display: grid; gap: var(--gap-lg); }
 .bk-tab[hidden], .bk [hidden] { display: none; }
 .bk-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--radius); padding: var(--pad-lg); display: grid; gap: var(--gap-md); align-content: start; }
 .bk-split { display: grid; gap: var(--gap-lg); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .bk-pair { display: grid; gap: var(--gap-lg); grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); align-items: start; }
-@container bk (max-width: 859px) { .bk-route { order: -1; } }
+@container bk (max-width: 859px) { .bk-route, .bk-first { order: -1; } }
 @container bk (min-width: 860px) { .bk-route { position: sticky; top: 12px; } .bk-split { grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); } }
 .bk-box { container: bk / inline-size; }
 .bk-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }

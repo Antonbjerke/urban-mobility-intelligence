@@ -2,6 +2,7 @@
 (() => {
 const TRIP = 9.6 / 9.0;      // pounds per trip: TfL's cycle hire income divided by its hires, 2025/26
 const DRIVER = 20;           // pounds per hour: London Living Wage plus tax, pension and holiday
+const SPEED = 15;            // km per hour in London traffic, the same as in src/refill_plan.py
 const gbp = (v, d = 0) => '£' + d3.format(`,.${d}f`)(v);
 const num = d3.format(',.0f'), one = d3.format(',.1f');
 const few = (v) => (v < 0.05 ? '0' : v < 10 ? one(v) : num(v));                                  // 0.4, 3.1, 24
@@ -12,14 +13,14 @@ const pct = (v) => (v > 0 && v < 1 ? '<1%' : Math.round(v) + '%');   // v is 0 t
 const dayName = (day) => (day === 'weekend' ? 'weekend day' : 'weekday');
 const hh = (h) => String(((+h % 24) + 24) % 24).padStart(2, '0') + ':00';
 const C = dash.colors;
-const DEF = { day: 'weekday', show: 'lost', hour: '', area: '', station: '', part: 'all', am: 'lost', sm: 'lost', sort: 'lost', who: 'lost', refill: 20, round: '', shift: 'morning', nvans: 2, pv: 1, find: '', q: 0, nv: 10, na: 8 };
+const DEF = { day: 'weekday', show: 'lost', hour: '', area: '', station: '', part: 'all', am: 'lost', sm: 'lost', sort: 'lost', who: 'lost', refill: 20, round: '', shift: 'morning', nvans: 2, pv: 1, find: '', q: 0, nv: 10, na: 8, nh: 8, nl: 10 };
 const P = () => { const p = dash.params(), o = { ...DEF }; for (const k in o) if (p[k] !== undefined && p[k] !== null) o[k] = p[k]; return o; };
 const rows = (id) => { const s = dash.data(id); return s.status === 'ok' ? s.data : null; };
 const memo = new WeakMap();
 function once(key, name, fn) { if (!memo.has(key)) memo.set(key, {}); const m = memo.get(key); return m[name] ?? (m[name] = fn()); }
 const numbers = (text) => text.split(',').map(Number);
 // station_id|day -> {empty, full, trips, lost}, 24 numbers each
-const profiles = () => { const p = rows('profiles'); return p && once(p, 'map', () => new Map(p.map((r) => [r.station_id + '|' + r.day_type, { empty: numbers(r.empty_pct), full: numbers(r.full_pct), trips: numbers(r.trips), lost: numbers(r.lost) }]))); };
+const profiles = () => { const p = rows('profiles'); return p && once(p, 'map', () => new Map(p.map((r) => [r.station_id + '|' + r.day_type, { empty: numbers(r.empty_pct), full: numbers(r.full_pct), trips: numbers(r.trips), returned: numbers(r.returned), lost: numbers(r.lost) }]))); };
 const byId = () => { const s = rows('stations'); return s && once(s, 'id', () => new Map(s.map((r) => [String(r.station_id), r]))); };
 const current = () => { const m = byId(); if (!m) return null; const a = P().area; return m.get(String(P().station)) || d3.least([...m.values()].filter((r) => !a || r.borough === a), (r) => r.loss_rank); };
 const areaNow = () => { const b = rows('boroughs'); return b && (b.find((r) => r.borough === P().area) || d3.greatest(b, (r) => r.lost)); };
@@ -66,18 +67,16 @@ dash.calc('plan_sum', {
     return [{ vans, stops_add_up_to: sum(list, 'trips_won'), won, last_van: last ? net(last) : 0, days: test.length ? test[0].days : 0, bikes: sum(list.filter((r) => r.action === 'leave'), 'bikes'), km: sum(list, 'km'), per_hour: vans ? won * 9.6 / 9.0 / (vans * 6) : 0 }];
   },
 });
-dash.calc('best_van', {
-  title: 'Best extra van', description: 'The highest tested value per hour of any single van and shift.', inputs: ['plan_test'],
-  fn: (tests) => [{ per_hour: Math.max(0, ...tests.map((r) => (r.won - r.lost_at_source) * 9.6 / 9.0 / 6)) }],
-});
 
 // ---------- navigation
-const TABS = ['map', 'vans', 'areas', 'station', 'whatif'];
+const TABS = ['map', 'now', 'vans', 'areas', 'station', 'whatif'].filter((t) => document.getElementById(t));
+let live = { status: 'none' };        // what TfL's live feed said the last time it was read
 function open(tab, link = true) {
   if (!TABS.includes(tab)) return;
   TABS.forEach((t) => document.querySelectorAll('#' + t).forEach((s) => { s.hidden = t !== tab; }));
   document.querySelectorAll('.bk-tabs [data-tab]').forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on)); if (on && link) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   if (tab !== 'map') stop();
+  if (tab === 'now' && live.status !== 'reading' && !(live.read > Date.now() - 5 * 60000)) readLive();
   if (P().find) choose(null);
   if (link) dash.setLink(tab);
 }
@@ -97,6 +96,9 @@ dash.onData(() => {
   const sum = rows('plan') && rows('plan_sum'), none = sum && sum[0].won < 0.5; document.querySelectorAll('#plan-kpis, #plan > .bk-split').forEach((e) => { e.hidden = !!none; });
   const v = vanList(); document.querySelectorAll('#more-vans').forEach((b) => { b.hidden = !v || v.length <= p.nv; });
   const a = areaNow(); document.querySelectorAll('#more-area').forEach((b) => { b.hidden = !a || a.stations <= p.na; });
+  const h = habits(); document.querySelectorAll('#more-habits').forEach((b) => { b.hidden = !h || h.length <= p.nh; });
+  const l = goFirst(); document.querySelectorAll('#more-live').forEach((b) => { b.hidden = !l || l.length <= p.nl; });
+  document.querySelectorAll('#bring-first, .bk-live').forEach((e) => { e.hidden = !l; });
 });
 on('.bk-find', 'input', (e) => dash.setParams({ find: e.currentTarget.value.slice(0, 40) }));
 on('.bk-find', 'keydown', (e) => { if (e.key === 'Enter') { const h = hits(); if (h.length) choose(h[0].station_id); } if (e.key === 'Escape') choose(null); });
@@ -110,7 +112,8 @@ const plain = (t) => String(t).toLowerCase().replace(/[’'.]/g, '').replace(/\s
 function hits() { const s = rows('stations'), f = plain(P().find); return !s || f.length < 2 ? [] : s.filter((r) => f.split(' ').every((w) => plain(r.name).includes(w))); }
 document.addEventListener('click', (e) => { if (P().find && !e.target.closest('.bk-search')) choose(null); });
 on('#refill', 'input', (e) => dash.setParams({ refill: +e.currentTarget.value }));
-on('[data-plan]', 'click', () => { stop(); const hr = P().hour; dash.setParams({ pv: 1, shift: hr === '' ? P().shift : +hr >= 17 ? 'evening' : +hr >= 11 ? 'midday' : 'morning' }); open('vans'); toTop(); });
+on('[data-go]', 'click', (e) => { open(e.currentTarget.dataset.go); toTop(); });
+on('[data-plan]', 'click', () => { stop(); const hr = P().hour; dash.setParams({ pv: 1, shift: hr === '' ? P().shift : +hr >= 17 ? 'evening' : +hr >= 11 ? 'midday' : 'morning' }); open('vans'); document.querySelectorAll('#best').forEach((e) => e.scrollIntoView({ block: 'start' })); });
 on('#copy-plan', 'click', async () => {
   let ok = true; try { await navigator.clipboard.writeText(planText()); } catch { ok = false; }
   document.querySelectorAll('#copied').forEach((e) => { e.hidden = !ok; }); document.querySelectorAll('#not-copied').forEach((e) => { e.hidden = ok; });
@@ -118,6 +121,9 @@ on('#copy-plan', 'click', async () => {
 });
 on('#more-vans', 'click', () => dash.setParams({ nv: P().nv + 15 }));
 on('#more-area', 'click', () => dash.setParams({ na: P().na + 20 }));
+on('#more-habits', 'click', () => dash.setParams({ nh: P().nh + 15 }));
+on('#more-live', 'click', () => dash.setParams({ nl: P().nl + 10 }));
+on('#read-again', 'click', () => { if (live.status !== 'reading') readLive(); });
 on('#clear-round', 'click', () => dash.setParams({ round: '' }));
 on('#top5', 'click', () => dash.setParams({ round: (vanList() || []).slice(0, 5).map((v) => v.id).join(' ') }));
 on('#area-on-map', 'click', () => { dash.setParams({ area: areaNow()?.borough || '' }); open('map'); toTop(); });
@@ -162,8 +168,10 @@ const svgIn = (el, w, h, label) => d3.select(el).append('svg').attr('viewBox', `
 // ---------- top
 const T = () => rows('totals')[0];
 text('lost', () => about(T().lost)); text('low', () => about(T().low)); text('high', () => about(T().high)); text('nstations', () => num(T().stations));
-text('onein', () => num(T().trips / T().lost)); text('value', () => '£' + about(T().gbp)); text('moved', () => about(T().moved));
-text('walkable', () => Math.round((1 - T().low / T().lost) * 100) + '%'); text('besthour', () => gbp(rows('best_van')[0].per_hour));
+text('onein', () => num(T().trips / T().lost)); text('value', () => '£' + about(T().gbp));
+text('walkable', () => Math.round((1 - T().low / T().lost) * 100) + '%');
+text('extratwo', () => num(twoVans('weekday'))); text('extracost', () => wages(TWO_VANS_HOURS / twoVans('weekday'))); text('swapcost', () => wages(drivingPerTrip('weekday')), () => 'rule=rule of thumb&day_type=weekday');
+text('toomany', () => pct(100 * vansToday('weekday').enough), () => 'day_type=weekday'); text('swapwon', () => num(tested('rule of thumb', 'weekday').net), () => 'rule=rule of thumb&day_type=weekday');
 text('period', () => { const day = (t, f) => d3.utcFormat(f)(new Date(t)); return `${day(T().first_day, '%-d %B')} to ${day(T().last_day, '%-d %B %Y')}`; });
 dash.draw('areapick', (sel) => {
   const b = rows('boroughs'); sel.replaceChildren(new Option('All areas', ''), ...(b ? [...b].sort((x, y) => d3.ascending(x.borough, y.borough)).map((x) => new Option(x.borough)) : []));
@@ -310,6 +318,36 @@ dash.draw('roundlist', (el) => {
   el.replaceChildren(...list.map((r) => { const b = button('', undefined, () => goStation(r.station_id)); b.append(make('span', '', r.name), make('span', '', `${hh(r.from_hour)}, ${plural(r.bikes, 'bike')}`)); return b; }));
 });
 
+// ---------- what the vans do today
+const vansToday = (day) => rows('vans_today').find((r) => r.day_type === day);
+const tested = (rule, day) => rows('van_test').find((r) => r.rule === rule && r.day_type === day);
+const twoVans = (day) => d3.sum(rows('plan_test').filter((r) => r.day_type === day && !r.area && r.van <= 2), (r) => r.won - r.lost_at_source);      // trips a day, in all three shifts
+const TWO_VANS_HOURS = 2 * 3 * 6;                                   // two vans, three shifts of six hours
+const drivingPerTrip = (day) => { const t = tested('rule of thumb', day); return t.km / SPEED / t.net; };      // hours of extra driving for every trip won back
+const wages = (hours) => { const v = hours * DRIVER; return v < 10 ? gbp(Math.round(v * 10) / 10, 2) : gbp(v); };        // £1.40, £25
+const habits = () => { const h = rows('van_habits'); return h && h.filter((r) => r.day_type === P().day); };
+text('todayline', () => `With better stops, today’s vans could win back about ${num(tested('rule of thumb', P().day).net)} more trips a ${dayName(P().day)}`);
+text('tstops', () => num(vansToday(P().day).stops)); text('tbikes', () => about(vansToday(P().day).bikes)); text('tneeded', () => pct(100 * vansToday(P().day).needed)); text('tenough', () => pct(100 * vansToday(P().day).enough));
+text('todaytest', () => {
+  const day = P().day, t = tested('rule of thumb', day), without = -tested('nowhere', day).net;
+  return `The vans do a lot of good: without their stops about ${about(without)} more trips would be lost a ${dayName(day)}. But some stops come where bikes are not needed. One simple rule helps: if the station already has ten bikes, drive on to an almost empty one within 2 km. Tested on the real stops, that changes ${num(t.moved)} of ${num(vansToday(day).stops)} stops a day and adds about ${num(t.km)} km of driving.`;
+});
+text('tlow', () => num(tested('rule of thumb', P().day).low)); text('thigh', () => num(tested('rule of thumb', P().day).high));
+dash.draw('choices', (el) => {
+  if (!rows('van_test') || !rows('plan_test')) { el.replaceChildren(); return; }
+  const day = P().day, extra = twoVans(day), row = (...cells) => { const tr = document.createElement('tr'); tr.append(...cells.map((c, i) => make('td', i ? 'n' : '', c))); return tr; };
+  el.replaceChildren(row('Today’s vans, with the rule', num(tested('rule of thumb', day).net), wages(drivingPerTrip(day))), row('Two extra vans, on the plan below', extra < 1 ? 'none' : num(extra), extra < 1 ? '' : wages(TWO_VANS_HOURS / extra)));
+});
+text('alwaysbest', () => num(tested('always the best', 'weekday').net));
+text('tdays', () => { const day = P().day, t = rows('plan_test').find((r) => r.day_type === day); return plural(t.days, dayName(day)); });
+dash.draw('habitrows', (el) => {
+  const h = habits(); if (!h) { el.replaceChildren(); return; }
+  el.replaceChildren(...h.slice(0, P().nh).map((r) => {
+    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = r.id; n.append(button('bk-link', r.name, () => goStation(r.station_id)));
+    tr.append(n, make('td', 'n', num(r.stops)), make('td', 'n', num(r.too_many)), make('td', 'n', num(r.there))); return tr;
+  }));
+});
+
 // ---------- best way to refill
 const SHIFT = { morning: 'morning shift (05:00 to 11:00)', midday: 'midday shift (11:00 to 17:00)', evening: 'evening shift (17:00 to 23:00)' };
 const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
@@ -358,6 +396,71 @@ dash.draw('route', (el) => {
   dot.append('circle').attr('r', 10).style('fill', (s) => (s.action === 'leave' ? '#2166bf' : 'var(--color-panel)')).style('stroke', (s) => (s.action === 'leave' ? 'var(--color-panel)' : 'var(--color-fg)')).style('stroke-width', (s) => (s.action === 'leave' ? 1.5 : 2));
   dot.append('text').attr('text-anchor', 'middle').attr('y', 4).style('font-size', '11px').style('font-weight', 600).style('fill', (s) => (s.action === 'leave' ? '#fff' : 'var(--color-fg)')).text((s) => s.stop);
 });
+
+// ---------- right now: TfL's live feed and the forecast in forecast.js
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+function londonTime(date) {
+  const part = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date).forEach((x) => { part[x.type] = x.value; });
+  return { day: WEEK.indexOf(part.weekday), hour: +part.hour, minute: +part.minute, text: `${part.weekday} ${part.hour}:${part.minute}` };
+}
+async function readLive() {
+  live = { status: 'reading' }; dash.setParams({});
+  try {
+    const answer = await fetch('https://api.tfl.gov.uk/BikePoint'); if (!answer.ok) throw new Error(answer.status);
+    const feed = await answer.json(), find = (s, key) => s.additionalProperties.find((p) => p.key === key), count = (s, key) => +(find(s, key)?.value ?? 0);
+    const newest = d3.max(feed, (s) => Date.parse(find(s, 'NbBikes')?.modified)), now = new Date();
+    if (!(newest > now - 60 * 60000)) live = { status: 'old' };                    // the same limit as in src/collector.py
+    else live = { status: 'ok', read: +now, now: londonTime(now), stations: new Map(feed.map((s) => [s.id.replace('BikePoints_', ''), { bikes: count(s, 'NbBikes'), free: count(s, 'NbEmptyDocks') }])) };
+  } catch { live = { status: 'error' }; }
+  dash.setParams({});
+}
+// Every open station with its forecast, most lost trips first. A station with no bikes and no free docks is closed.
+function forecast() {
+  if (live.status !== 'ok' || !rows('stations') || !profiles()) return null;
+  return once(live, 'forecast', () => {
+    const usual = (s, what) => Object.fromEntries(['weekday', 'weekend'].map((day) => [day, profiles().get(s.station_id + '|' + day)?.[what] ?? Array(24).fill(0)]));
+    const open = rows('stations').map((s) => ({ ...s, ...live.stations.get(String(s.station_id)) })).filter((s) => s.bikes + s.free > 0);
+    return Forecast.forAll(open.map((s) => ({ ...s, taken: usual(s, 'trips'), returned: usual(s, 'returned') })), live.now).sort((a, b) => b.lost - a.lost);
+  });
+}
+const goFirst = () => { const f = forecast(); return f && f.filter((s) => s.bring > 0); };
+text('liveline', () => {
+  const f = forecast(); if (!f) return { error: 'TfL’s live feed cannot be reached right now', old: 'TfL’s live feed is not being updated right now' }[live.status] || 'Reading TfL’s live feed…';
+  return `${num(f.filter((s) => s.bikes === 0).length)} of ${num(f.length)} stations are empty right now`;
+});
+text('livetime', () => {
+  const f = forecast(); if (!f) return ['error', 'old'].includes(live.status) ? 'So there is no forecast. Try again in a few minutes.' : '';
+  return `${live.now.text} in London. If no van comes, about ${num(d3.sum(f, (s) => s.chance))} will be empty in an hour.`;
+});
+const chanceColor = (v) => `color-mix(in srgb, ${C[0]} ${Math.round(8 + 92 * v)}%, var(--color-panel))`;
+dash.draw('livekey', (el) => {
+  if (!forecast()) { el.replaceChildren(); return; }
+  const item = (r, fill, line, words, label) => { const d = Math.ceil(2 * r + 6), box = make('span', 'bk-item'), svg = d3.select(box).append('svg').attr('width', d).attr('height', d).attr('aria-hidden', 'true'); svg.append('circle').attr('cx', d / 2).attr('cy', d / 2).attr('r', r).style('fill', fill).style('stroke', line).style('stroke-width', 0.75); if (label) svg.append('text').attr('x', d / 2).attr('y', d / 2 + 4).attr('text-anchor', 'middle').style('font-size', '11px').style('font-weight', 600).style('fill', 'var(--color-bg)').text(label); box.append(make('span', '', words)); return box; };
+  el.replaceChildren(make('span', '', 'Each circle is a station. The stronger the colour, the more likely it is empty in an hour:'), ...[0, 0.5, 1].map((v) => item(4.5, chanceColor(v), 'var(--chart-reference)', v * 100 + '%')), item(9, 'var(--color-fg)', 'none', 'place in the list', '1'));
+});
+dash.draw('livemap', (el) => {
+  const f = forecast(); if (!f || wait(el, 'borders')) { el.replaceChildren(); return; } el.replaceChildren();
+  const w = el.clientWidth, h = Math.round(Math.max(250, Math.min(540, w * 0.66))), proj = d3.geoMercator().fitExtent([[12, 12], [w - 12, h - 12]], { type: 'MultiPoint', coordinates: f.map((s) => [s.lon, s.lat]) }), path = d3.geoPath(proj);
+  const id = 'lv' + Math.random().toString(36).slice(2), svg = svgIn(el, w, h, 'Map of the stations and how likely they are to be empty in an hour'); svg.append('clipPath').attr('id', id).append('rect').attr('width', w).attr('height', h);
+  const g = svg.append('g').attr('clip-path', `url(#${id})`), at = new Map(f.map((s) => [s, proj([s.lon, s.lat])]));
+  g.append('g').selectAll('path').data(rows('borders')).join('path').attr('d', (b) => path({ type: 'Polygon', coordinates: JSON.parse(b.rings) })).style('fill', 'none').style('stroke', 'var(--chart-axis)');
+  g.append('g').selectAll('circle').data([...f].sort((a, b) => a.chance - b.chance)).join('circle').attr('cx', (s) => at.get(s)[0]).attr('cy', (s) => at.get(s)[1]).attr('r', Math.max(2.8, w / 200)).style('fill', (s) => chanceColor(s.chance)).style('stroke', 'var(--chart-reference)').style('stroke-width', 0.75);
+  const top = goFirst().slice(0, 10), mark = g.append('g').selectAll('g').data([...top].reverse()).join('g').attr('transform', (s) => `translate(${at.get(s)})`);
+  mark.append('circle').attr('r', 9).style('fill', 'var(--color-fg)').style('stroke', 'var(--color-panel)').style('stroke-width', 1.5);
+  mark.append('text').attr('text-anchor', 'middle').attr('y', 4).style('font-size', '11px').style('font-weight', 600).style('fill', 'var(--color-bg)').text((s) => top.indexOf(s) + 1);
+  const tip = tooltip(el), near = (e) => { const [x, y] = d3.pointer(e, svg.node()), far = (s) => Math.hypot(at.get(s)[0] - x, at.get(s)[1] - y), s = d3.least(f, far); return far(s) < 26 ? s : null; };
+  svg.on('pointermove pointerdown', (e) => { const s = near(e); if (!s) { tip.hide(); return; } tip.show(...at.get(s), s.name, [`${plural(s.bikes, 'bike')} now`, `Empty in an hour: ${pct(100 * s.chance)}`, `About ${few(s.lost)} trips lost in three hours`]); }).on('pointerleave', leave(() => tip.hide()));
+});
+dash.draw('liverows', (el) => {
+  const l = goFirst(); if (!l) { el.replaceChildren(); return; }
+  if (!l.length) { const tr = document.createElement('tr'), td = make('td', '', 'No station needs more bikes in the next three hours.'); td.colSpan = 4; tr.append(td); el.replaceChildren(tr); return; }
+  el.replaceChildren(...l.slice(0, P().nl).map((s, i) => {
+    const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = s.station_id; n.append(button('bk-link', s.name, () => goStation(s.station_id)), make('span', 'bk-sub', `${i + 1}. About ${plural(Math.max(1, Math.round(s.lost)), 'trip')} lost`));
+    tr.append(n, make('td', 'n', num(s.bikes)), make('td', 'n', pct(100 * s.chance)), make('td', 'n', num(s.bring))); return tr;
+  }));
+});
+const trust = (test, name) => pct(100 * rows('forecast_test').find((r) => r.test === test && r.name === name).value);
+text('ftrust', () => trust('trust', '0.75')); text('flist', () => trust('list weekday', 'the forecast')); text('fempty', () => trust('list weekday', 'empty now, most customers first')); text('fperfect', () => trust('list weekday', 'perfect, seen afterwards'));
 
 // ---------- areas
 const AM = { lost: ['lost', num], rate: ['loss_rate', (v) => one(v * 100) + '%'], avg: ['avg_lost', one] };
