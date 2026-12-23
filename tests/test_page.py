@@ -21,7 +21,7 @@ def test_the_page_and_python_give_the_same_forecast(now):
     random = np.random.default_rng(1)
     n = 40
     stations = [{"station_id": i, "lat": 51.5 + random.uniform(-0.02, 0.02), "lon": random.uniform(-0.2, 0)} for i in range(n)]
-    taken, returned = random.uniform(0, 12, (2, 24, n)), random.uniform(0, 12, (2, 24, n))
+    taken, returned = random.uniform(0, 25, (2, 24, n)), random.uniform(0, 12, (2, 24, n))
     bikes, free = random.integers(0, 8, n), random.integers(1, 30, n)
 
     sent = [{**s, "bikes": int(bikes[i]), "free": int(free[i]),
@@ -36,6 +36,7 @@ def test_the_page_and_python_give_the_same_forecast(now):
     assert [page[i]["chance"] for i in range(n)] == pytest.approx([chance[i, bikes[i]] for i in range(n)])
     ranked = go_first(stations, bikes, free, taken, returned, now)
     assert len(ranked) == sum(s["bring"] > 0 for s in page.values()) > 10
+    assert max(station["bring"] for station in ranked) == 20            # never more than a van can carry
     for station in ranked:
         same = page[station["station_id"]]
         assert (station["bring"], station["bikes"]) == (same["bring"], same["bikes"])

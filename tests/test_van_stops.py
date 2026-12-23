@@ -25,6 +25,8 @@ def test_a_van_that_unloads_for_ten_minutes_is_one_stop():
     # 6 bikes and then 4 more. Afterwards the lowest number is 7 within three hours and 3 later in the day.
     bikes = [1, 1, 7, 11, 11, 9] + [7] * 40 + [3] * 10
     assert stops_in(bikes) == [("drop off", 1, 10, 3, 7)]
+    # The van had just begun when the second snapshot was taken, so the station had 1 bike before it came, not 3.
+    assert stops_in([1, 3, 9, 9]) == [("drop off", 1, 8, 0, 0)]
 
 
 def test_jumps_close_after_each_other_are_one_stop_and_later_ones_are_not():
@@ -92,9 +94,10 @@ def test_the_forecast_knows_where_a_rush_is_coming():
 def test_without_the_van_customers_find_the_station_empty():
     # The van brings 3 bikes to an empty station, and one is taken every five minutes: 3, 2, 1, 0, 0, 0.
     # Without the van the station is empty from the start, so three customers are lost.
-    world = small_world([[0, 9], [3, 9], [2, 9], [1, 9], [0, 9], [0, 9], [0, 9]], [[1, 0]] * 7)
+    # When it has been empty in reality too, nothing is different any more: the four bikes returned later are really there.
+    world = small_world([[0, 9], [3, 9], [2, 9], [1, 9], [0, 9], [0, 9], [4, 9], [3, 9], [2, 9]], [[1, 0]] * 9)
     trips, _ = van_stops.replay(world, [(1, 1, 0, "drop off", 3, 0)], van_stops.nowhere)
-    assert trips[DAY] == pytest.approx([0, 3])          # the customers after 08:20 were lost in reality too
+    assert trips[DAY] == pytest.approx([0, 3])
 
 
 def test_extra_bikes_only_count_until_the_next_van():
@@ -120,3 +123,5 @@ def test_customers_after_a_refill_are_compared_with_other_days():
     world = small_world(ordinary + refilled, [[1, 0]] * 33)
     pairs = van_stops.bikes_taken_after_refills(world, [(23, 23, 0, "drop off", 25, 0)])
     assert pairs[0][0] / pairs[0][1] == pytest.approx(2)
+    pairs = van_stops.bikes_taken_after_refills(world, [(23, 23, 0, "drop off", 25, 9)])
+    assert pairs.sum() == 0                             # the station was not empty, so nobody had been waiting for the van

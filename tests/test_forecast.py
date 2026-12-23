@@ -1,9 +1,11 @@
 """The forecast, with cases that can be checked with pen and paper."""
 import math
-from datetime import datetime
+from datetime import date, datetime
+from types import SimpleNamespace
 
 import check_forecast
 import forecast
+import history
 import numpy as np
 import pytest
 from test_pipeline import summary
@@ -60,9 +62,30 @@ def test_live_forecast_names_the_station_that_needs_bikes(database, monkeypatch,
     assert lines[4].split() == ["2", "100%", "10", "8", "Alpha", "Street,", "Soho"] and len(lines) == 5
 
 
+def test_the_next_three_hours_start_when_the_van_is_there():
+    values = np.arange(50.0)[:, None]                                   # one row every five minutes: 36 rows are three hours
+    assert history.coming_sum(values)[0, 0] == sum(range(36))
+    assert history.coming_sum(values, wait=6)[0, 0] == sum(range(6, 42))
+    assert history.coming_sum(values, wait=6)[40, 0] == sum(range(46, 50))      # the last rows have less than three hours left
+
+
+def test_a_list_catches_the_trips_that_are_lost_at_its_own_stations():
+    lost = np.zeros((1, 30))
+    lost[0, 29] = 5
+    assert check_forecast.caught(lost, lost) == 1               # a list of 20 with the right station first
+    assert check_forecast.caught(-lost, lost) == 0              # and one with the right station last
+
+
+def test_the_usual_list_has_not_seen_the_week_it_is_tested_on():
+    world = SimpleNamespace(day=np.array([date(2026, 12, 2), date(2026, 12, 9)]), hour=np.array([8, 8]),
+                            weekend=np.array([0, 0]), stations=[{}])
+    assert check_forecast.usual(world, np.array([0, 1]), np.array([[1.0], [3.0]])).tolist() == [[3.0], [1.0]]
+
+
 def test_forecast_is_compared_with_simple_guesses(tmp_path, capsys):
-    # Two weekdays. Station 1 has 2 bikes in the morning, runs out at 9:30 and gets bikes again at 12:00.
-    status = [(f"2026-12-0{day} {minute // 60:02d}:{minute % 60:02d}", 0 if 570 <= minute < 720 else 2)
+    # Two weekdays. Station 1 has 2 bikes in the morning, runs out at 9:30 and gets bikes again at 13:00.
+    # The forecast warns at 8:00 and at 9:00, and only the second warning is right. While the station is empty nothing is counted.
+    status = [(f"2026-12-0{day} {minute // 60:02d}:{minute % 60:02d}", 0 if 570 <= minute < 780 else 2)
               for day in (2, 9) for minute in range(0, 24 * 60, 5)]
     path = str(tmp_path / "small.duckdb")
     db = summary(status, [f"2025-12-03 {hour:02d}:10" for hour in range(8, 12)] * 3)
@@ -71,4 +94,5 @@ def test_forecast_is_compared_with_simple_guesses(tmp_path, capsys):
     db.close()
     check_forecast.check(path)
     text = capsys.readouterr().out
+    assert "it finds 100% of them, and 50% of the warnings are right" in text
     assert "perfect, seen afterwards            100%" in text
