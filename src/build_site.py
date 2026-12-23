@@ -69,18 +69,20 @@ QUERIES = {
         FROM plan_test WHERE promised > 0 ORDER BY day_type, shift, area, van""",
     "vans_today": f"""
         SELECT v.day_type, COUNT(*) / d.n AS stops, round(SUM(v.bikes) / d.n) AS bikes,
-               round(SUM(needed_day) / SUM(v.bikes), 3) AS needed, round(COUNT(*) FILTER (bikes_before >= {ENOUGH}) / COUNT(*), 3) AS enough
+               round(SUM(needed_day) / SUM(v.bikes), 4) AS needed,
+               round(COUNT(*) FILTER (bikes_before >= {ENOUGH}) / COUNT(*), 4) AS enough
         FROM van_stops v JOIN (SELECT day_type, COUNT(*) AS n FROM days GROUP BY day_type) d USING (day_type)
         WHERE action = 'drop off' GROUP BY v.day_type, d.n ORDER BY v.day_type""",
     "van_test": """
-        SELECT rule, day_type, round(moved, 2) AS moved, round(won - lost, 1) AS net, round(low, 1) AS low, round(high, 1) AS high,
-               round(km, 1) AS km
+        SELECT rule, day_type, round(moved, 2) AS moved, round(won - lost, 2) AS net, round(low, 2) AS low, round(high, 2) AS high,
+               round(km, 2) AS km
         FROM van_test ORDER BY ALL""",
-    "van_habits": f"""
+    "van_habits": """
         SELECT v.day_type || '-' || v.station_id AS id, v.day_type, v.station_id, s.name, COUNT(*) AS stops,
-               COUNT(*) FILTER (bikes_before >= {ENOUGH}) AS too_many, round(AVG(bikes_before) FILTER (bikes_before >= {ENOUGH})) AS there
+               SUM(v.bikes) AS bikes, SUM(v.bikes - needed_day) AS not_needed
         FROM van_stops v JOIN station_summary s USING (station_id)
-        WHERE action = 'drop off' GROUP BY v.day_type, v.station_id, s.name HAVING too_many >= 2 ORDER BY v.day_type, too_many DESC, s.name""",
+        WHERE action = 'drop off' GROUP BY v.day_type, v.station_id, s.name
+        HAVING stops >= 3 AND not_needed >= 10 ORDER BY v.day_type, not_needed DESC, s.name""",
     "forecast_test": "SELECT test, name, round(value, 4) AS value FROM forecast_test ORDER BY ALL",
 }
 

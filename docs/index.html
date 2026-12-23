@@ -106,11 +106,11 @@
       <p data-draw="todaytest" data-source="van_test">…</p>
       <div class="bk-split">
         <div class="bk-tab">
-          <h3>Stops to question first</h3>
-          <p class="bk-muted">Counted on the <span data-draw="tdays" data-source="plan_test">…</span> of the collected weeks. Some of these are places where vans collect bikes in the morning rush, so an almost full van may have to stop there. Ask the drivers before anything is changed.</p>
+          <h3>Stations that got bikes they did not need</h3>
+          <p class="bk-muted">Counted on the <span data-draw="tdays" data-source="plan_test">…</span> of the collected weeks. There may be reasons that the data does not show, such as emptying the van at the end of a shift. Ask the drivers before anything is changed.</p>
           <div class="bk-scroll">
             <table data-source="van_habits" data-row-key="id">
-              <thead><tr><th data-field="name">Station</th><th class="n" data-field="stops">Stops</th><th class="n" data-field="too_many">Ten bikes already</th><th class="n" data-field="there">Bikes there then</th></tr></thead>
+              <thead><tr><th data-field="name">Station</th><th class="n" data-field="stops">Stops</th><th class="n" data-field="bikes">Bikes left</th><th class="n" data-field="not_needed">Not needed</th></tr></thead>
               <tbody data-draw="habitrows"></tbody>
             </table>
           </div>
@@ -128,9 +128,9 @@
       </div>
       <details class="bk-muted">
         <summary>How the stops were found, and how the rule was tested</summary>
-        <p>TfL’s live feed does not say where the vans are. But a van moves many bikes at once: a station that gets or loses at least five bikes in five minutes, far more than its customers explain, had a visit. Found this way, the busiest van stops are the same as in TfL’s journey files from the year before, where a bike that ends one trip at A and starts the next at B was carried there.</p>
-        <p>Needed: the station would have run out without the bike, within a day and before the next van came.</p>
-        <p>The test: every real stop was done again, at the same time and with the same bikes. If the station already had ten bikes, the van drove on to the station within 2 km that had at most two bikes and would lose most trips. Trips that were lost at the first station are subtracted. The numbers ten, two and 2 km were chosen after looking at the data, but every other choice that was tried also won back trips. Other days from the same weeks would give between <span data-draw="tlow" data-source="van_test" data-field="low">…</span> and <span data-draw="thigh" data-source="van_test" data-field="high">…</span> trips. Following the forecast at every single stop would win back about <span data-draw="alwaysbest" data-source="van_test" data-field="net">…</span> trips a weekday, but the vans would drive three times as far. So the simple rule is the better deal.</p>
+        <p>TfL’s live feed does not say where the vans are. But a van moves many bikes at once: a station that gets or loses at least five bikes in five minutes, far more than its customers explain, had a visit. Found this way, the busiest van stops are mostly the same as in TfL’s journey files from the year before, where a bike that ends one trip at A and starts the next at B was carried there.</p>
+        <p>Needed: without the bike the station would have run out within a day.</p>
+        <p>The test: every real stop was done again, at the same time and with the same bikes. If the station already had ten bikes, the van drove on to the station within 2 km that had at most two bikes and would lose most trips. Trips that are lost at the first station are subtracted, also if a new van comes there later. The numbers ten, two and 2 km were chosen after looking at the data, but every other choice that was tried also won back trips. Other days from the same weeks would give between <span data-draw="tlow" data-source="van_test" data-field="low">…</span> and <span data-draw="thigh" data-source="van_test" data-field="high">…</span> trips. Following the forecast at every single stop would win back about <span data-draw="alwaysbest" data-source="van_test" data-field="net">…</span> trips a weekday, but the vans would drive three times as far. So the simple rule is the better deal. But it is a simplification: in the morning rush even a station with ten bikes can run out within an hour.</p>
       </details>
     </div>
     <div class="bk-card" id="best">

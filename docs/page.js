@@ -344,7 +344,7 @@ dash.draw('habitrows', (el) => {
   const h = habits(); if (!h) { el.replaceChildren(); return; }
   el.replaceChildren(...h.slice(0, P().nh).map((r) => {
     const tr = document.createElement('tr'), n = make('td'); tr.dataset.key = r.id; n.append(button('bk-link', r.name, () => goStation(r.station_id)));
-    tr.append(n, make('td', 'n', num(r.stops)), make('td', 'n', num(r.too_many)), make('td', 'n', num(r.there))); return tr;
+    tr.append(n, make('td', 'n', num(r.stops)), make('td', 'n', num(r.bikes)), make('td', 'n', num(r.not_needed))); return tr;
   }));
 });
 
