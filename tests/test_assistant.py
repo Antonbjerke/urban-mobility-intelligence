@@ -28,6 +28,15 @@ def test_assistant_cannot_read_files(database):
         ask.run_sql("SELECT * FROM read_csv('requirements.txt')", database)
 
 
+def test_assistant_stops_a_query_that_is_too_large_or_too_slow(database, monkeypatch):
+    assert len(ask.run_sql("SELECT name FROM station_summary, range(1000)", database)) == ask.MAX_ROWS
+    with pytest.raises(ValueError):                                                 # few rows, but megabytes of text
+        ask.run_sql("SELECT repeat(name, 100000) FROM station_summary", database)
+    monkeypatch.setattr(ask, "TIMEOUT_SECONDS", 0.2)
+    with pytest.raises(duckdb.InterruptException):                                  # takes seconds if nobody stops it
+        ask.run_sql("SELECT sum(range) FROM station_summary, range(1_000_000_000)", database)
+
+
 def test_assistant_works_while_the_dashboard_is_reading(database):
     with ask.open_locked(database):
         assert len(ask.run_sql("SELECT name FROM station_summary", database)) == 3
