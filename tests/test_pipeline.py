@@ -160,8 +160,9 @@ def summary(status, trips, from_date="2026-12-01", to_date="2026-12-31", metres=
     db.execute(build_database.read_sql("01_schema.sql"))
     db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 10, NULL, 'Test', 'central')",
                    [(1, "001", "A", 51.5), (2, "002", "B", 51.5 + metres / 111195)])
-    for time, bikes in status:
-        db.executemany("INSERT INTO station_status VALUES (?, ?, 10, ?, 0, ?)", [(1, time, bikes, 10 - bikes), (2, time, 5, 5)])
+    for time, bikes in status:          # bikes = None: the station is closed and not in the feed
+        db.executemany("INSERT INTO station_status VALUES (?, ?, 10, ?, 0, ?)",
+                       ([] if bikes is None else [(1, time, bikes, 10 - bikes)]) + [(2, time, 5, 5)])
     db.execute("CREATE TABLE trips (trip_id BIGINT, bike VARCHAR, start_station_id INTEGER, end_station_id INTEGER, "
                "start_time TIMESTAMP, end_time TIMESTAMP, duration_min DOUBLE, bike_type VARCHAR)")
     db.executemany("INSERT INTO trips VALUES (?, '1', 1, 2, ?, ?, 10, 'classic')", [(i, time, time) for i, time in enumerate(trips)])
@@ -191,6 +192,15 @@ def test_the_further_away_the_next_bike_is_the_more_give_up(metres, likely, low)
     db = summary([("2026-12-02 08:00", 0)], ["2025-12-03 08:10"], metres=metres)
     assert db.execute("SELECT lost_trips, lost_trips_low FROM lost_hour WHERE station_id = 1").fetchone() \
         == pytest.approx((likely, low), abs=0.001)
+
+
+def test_time_when_a_station_is_closed_counts_as_time_without_loss():
+    # Closed on three weekdays of four, and empty on the fourth. One day must not stand for all of them.
+    # The Saturday is only there to make every weekday snapshot count for the same ten minutes.
+    days = {1: None, 2: None, 3: None, 4: 0, 5: 3}
+    db = summary([(f"2026-12-0{day} 08:00", bikes) for day, bikes in days.items()], ["2025-12-03 08:10"])
+    assert db.execute("SELECT empty_share, lost_trips FROM lost_hour WHERE station_id = 1").fetchone() == pytest.approx((0.25, 0.25))
+    assert db.execute("SELECT turned_away FROM lost_day WHERE station_id = 1").fetchall() == [(1,)]
 
 
 def test_hours_are_london_time_and_other_dates_are_left_out():

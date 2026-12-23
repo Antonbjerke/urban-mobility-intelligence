@@ -81,10 +81,14 @@ SELECT
 FROM nearest;
 
 -- 6. AVAILABILITY per station, day and hour, in minutes.
+--    A station that is closed for a while is not in the feed. That time counts as time without loss, so shares are
+--    always of the minutes that were collected. Otherwise a station that was open for two days can top the list.
+CREATE OR REPLACE TABLE collected AS
+SELECT ts_london::DATE AS day, day_type, hour, SUM(minutes) AS minutes FROM snapshots GROUP BY ALL;
+
 CREATE OR REPLACE TABLE availability_day AS
 SELECT
     s.station_id, s.ts_london::DATE AS day, s.day_type, s.hour,
-    SUM(s.minutes)                                             AS observed_min,
     SUM(CASE WHEN s.state = 'FULL'  THEN s.minutes ELSE 0 END) AS full_min,
     SUM(CASE WHEN s.state = 'EMPTY' THEN s.minutes ELSE 0 END) AS empty_min,
     SUM(COALESCE(s.minutes * m.give_up, 0))                    AS give_up_min,      -- empty minutes x share who give up
@@ -96,7 +100,7 @@ WHERE s.state <> 'OUT_OF_SERVICE'
 GROUP BY s.station_id, s.ts_london::DATE, s.day_type, s.hour;
 
 CREATE OR REPLACE TABLE days AS
-SELECT DISTINCT day, day_type FROM availability_day;
+SELECT DISTINCT day, day_type FROM collected;
 
 -- 7. NORMAL DEMAND per station, day type and hour, from the journey files.
 CREATE OR REPLACE TABLE demand_hour AS
@@ -130,33 +134,37 @@ GROUP BY ALL;
 CREATE OR REPLACE TABLE lost_hour AS
 WITH availability AS (
     SELECT station_id, day_type, hour,
-        SUM(observed_min) AS observed_min, SUM(empty_min) AS empty_min, SUM(full_min) AS full_min,
+        SUM(empty_min) AS empty_min, SUM(full_min) AS full_min,
         SUM(give_up_min) AS give_up_min, SUM(give_up_min_low) AS give_up_min_low
     FROM availability_day
     GROUP BY station_id, day_type, hour
+),
+collected_hour AS (
+    SELECT day_type, hour, SUM(minutes) AS minutes FROM collected GROUP BY ALL
 )
 SELECT
     a.station_id, a.day_type, a.hour,
     CASE a.day_type WHEN 'weekday' THEN 5 ELSE 2 END            AS days_per_week,
-    a.empty_min / a.observed_min                                AS empty_share,
-    a.full_min / a.observed_min                                 AS full_share,
+    a.empty_min / c.minutes                                     AS empty_share,
+    a.full_min / c.minutes                                      AS full_share,
     COALESCE(d.trips_out, 0)                                    AS trips_out,
     COALESCE(d.trips_in, 0)                                     AS trips_in,
-    a.empty_min       / a.observed_min * COALESCE(d.trips_out, 0) AS lost_trips_high,
-    a.give_up_min     / a.observed_min * COALESCE(d.trips_out, 0) AS lost_trips,
-    a.give_up_min_low / a.observed_min * COALESCE(d.trips_out, 0) AS lost_trips_low,
-    a.full_min        / a.observed_min * COALESCE(d.trips_in, 0)  AS blocked_returns
+    a.empty_min       / c.minutes * COALESCE(d.trips_out, 0)    AS lost_trips_high,
+    a.give_up_min     / c.minutes * COALESCE(d.trips_out, 0)    AS lost_trips,
+    a.give_up_min_low / c.minutes * COALESCE(d.trips_out, 0)    AS lost_trips_low,
+    a.full_min        / c.minutes * COALESCE(d.trips_in, 0)     AS blocked_returns
 FROM availability a
-LEFT JOIN demand_hour d USING (station_id, day_type, hour)
-WHERE a.observed_min > 0;
+JOIN collected_hour c USING (day_type, hour)
+LEFT JOIN demand_hour d USING (station_id, day_type, hour);
 
 -- 9. The same per single day, for the refill plan. An average hides that Monday was empty and Tuesday was not.
 CREATE OR REPLACE TABLE lost_day AS
 SELECT
     a.station_id, a.day, a.day_type, a.hour,
-    a.empty_min   / a.observed_min * d.trips_out AS turned_away,    -- customers who met an empty station
-    a.give_up_min / a.observed_min * d.trips_out AS lost_trips      -- those of them who gave up
+    a.empty_min   / c.minutes * d.trips_out AS turned_away,     -- customers who met an empty station
+    a.give_up_min / c.minutes * d.trips_out AS lost_trips       -- those of them who gave up
 FROM availability_day a
+JOIN collected c USING (day, day_type, hour)
 JOIN demand_hour d USING (station_id, day_type, hour)
 WHERE a.empty_min > 0 AND d.trips_out > 0;
 
