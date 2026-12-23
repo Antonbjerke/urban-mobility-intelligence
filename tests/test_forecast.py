@@ -97,6 +97,7 @@ def test_forecast_is_compared_with_simple_guesses(tmp_path, capsys):
               for day in (2, 9) for minute in range(0, 24 * 60, 5)]
     path = str(tmp_path / "small.duckdb")
     db = summary(status, [f"2025-12-03 {hour:02d}:10" for hour in range(8, 12)] * 3)
+    db.execute("UPDATE lost_hour SET trips_in = 1 WHERE station_id = 1 AND hour >= 10")      # an empty station may get a bike back
     db.execute(f"ATTACH '{path}' AS file")
     db.execute("COPY FROM DATABASE memory TO file")
     db.close()
@@ -104,3 +105,6 @@ def test_forecast_is_compared_with_simple_guesses(tmp_path, capsys):
     text = capsys.readouterr().out
     assert "it finds 100% of them, and 50% of the warnings are right" in text
     assert "perfect, seen afterwards            100%" in text
+    # Every whole hour but the last, at two stations, without the six hours when station 1 was empty already.
+    groups = text.split("number of forecasts\n")[1].split("   Stations that are empty now")[0].splitlines()
+    assert sum(int(group.split()[-1]) for group in groups) == 2 * 47 - 6
