@@ -168,7 +168,7 @@ From the log on the server:
 2026-12-22 17:06 UTC | OK | age 0.8 min | 797 stations | 8780 bikes | 18 empty | 24 full | 0 skipped
 ```
 
-The collector is built to run unattended: network errors, API errors and unexpected exceptions are logged and the next run continues, so one failure never stops the collection. Between 26 November and 22 December three snapshots out of more than 7,600 are missing. One was a network error, and one was a heavy analysis that used all the memory on the same small server. The analysis now runs on a copy of the data on another computer.
+The collector is built to run unattended: network errors, API errors and unexpected exceptions are logged and the next run continues, so one failure never stops the collection. Between 26 November and 22 December three snapshots out of more than 7,600 are missing. One was a network error. One was read while TfL was updating the feed: 30 stations had no values and one had two sets of them, so the build rejected the file. And one was lost when a heavy analysis used all the memory on the same small server. The analysis now runs on a copy of the data on another computer.
 
 ### Database (`src/build_database.py` and `sql/`)
 
