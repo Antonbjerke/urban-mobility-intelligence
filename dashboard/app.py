@@ -84,7 +84,7 @@ total = get("""
 st.title(f"Empty bike stations cost about {about(total.lost)} trips a week")
 if info.is_demo:
     st.warning("Demo: stations and journeys are real, but bike availability is simulated.")
-st.write(f"That is 1 in {total.one_in:.0f} trips, worth about £{about(total.pounds)}. Nobody knows what a customer does at an "
+st.write(f"That is 1 in {total.one_in:.0f} trips, worth about £{about(total.pounds)}. Nobody can see what a customer does at an "
          f"empty station. If everyone walks to the next one it is {about(total.low)} trips, if everyone gives up {about(total.high)}.")
 
 overview, area_page, station_page, ask_page = st.tabs(["Overview", "My area", "My station", "Ask a question"])
@@ -135,7 +135,7 @@ with overview:
         st.write(f"""
 - **What we know:** how many bikes every station had, every 5 minutes from {info.from_date:%d %B} to {info.to_date:%d %B %Y}.
 - **What we estimate:** how many customers were turned away. We use the number of trips from the same station and hour one year earlier.
-- **What we assume:** the further away the next bike is, the more customers give up: 0.194% per metre, measured in a study of bike hire in Paris.
+- **What we assume:** the further away the next bike is, the more customers give up: 0.194% per metre, measured in a study of bike hire in Paris. Our own data fits that: about half of the customers go on to another station.
 - **What a trip is worth:** £{config.INCOME_PER_TRIP:.2f}, TfL's income from cycle hire divided by the number of hires. Most hires are by members who have already paid.
 - **What makes the figure too low:** trips that were already lost last year are not in the numbers.""")
 
