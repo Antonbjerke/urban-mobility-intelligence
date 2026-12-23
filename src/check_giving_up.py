@@ -6,31 +6,36 @@ The estimate of lost trips rests on a study from Paris. This asks our own data t
 the stations around must lend out more bikes while a station is empty. For every moment a station A is empty:
 
     extra bikes = bikes that leave another station B in the next five minutes
-                  - what normally leaves B in the same hour and day type, when A has bikes
+                  - what normally leaves B in the same hour and day type, when no station near it is empty
     share who went on = extra bikes / customers who normally come to A in five minutes
 
-Nobody knows which station a customer goes on to, so it is measured in two ways:
+Nobody knows which station a customer goes on to, so there are two answers:
   * nearest: B is the nearest station that has a bike. Too low if some customers choose another one
-  * around:  B is every station within 515 metres that has a bike. On a busy day all of them lend out more anyway,
-             so the same is measured for as many stations 700 to 1,200 metres away, too far to walk to, and subtracted
+  * around:  all stations within 515 metres that have a bike. On a busy day they all lend out more anyway,
+             so the same is measured at stations 700 to 1,200 metres away, too far to walk to, and subtracted
+
+Only moments when A is the only empty station nearby are used. Otherwise B also gets other stations' customers.
+
+Three things show if the answer can be trusted:
+  * time:  the extra bikes should start when A becomes empty, not before
+  * place: the closer a station is to A, the more extra bikes it should lend out
+  * demo:  python src/check_giving_up.py data/demo.duckdb should give about 0%. The demo replays old journeys,
+           so nobody in it can react to an empty station
 
 Decided before the answer was known: if the Paris rate is between the two answers, or within 15 percentage points of
 one of them, it stays. Otherwise the estimate of lost trips has to use our own answer, the one closest to the Paris rate.
-
-Three controls show if the answers can be trusted:
-  * the extra bikes should start when A becomes empty, not before
-  * a single station 700 to 1,200 metres away should give about 0%
-  * a known share is planted in the data, and both ways should find it
 
 It needs the full database, with every snapshot.
 """
 import sys
 
 import duckdb
+import numpy as np
 
 import config
 
-BANDS = [(0, 200), (200, 300), (300, 515)]      # metres to the nearest station that has a bike
+WALK = 515                  # metres: beyond this the estimate assumes that everyone gives up
+FAR = (700, 1200)           # metres: too far to walk to
 MIN_CUSTOMERS = 2           # only hours when at least two customers normally come to A
 MARGIN = 0.15               # how far the Paris rate may be from our own answers
 SEEN = 0.81                 # share of all journeys that can be seen as bikes leaving between two snapshots.
@@ -38,13 +43,14 @@ SEEN = 0.81                 # share of all journeys that can be seen as bikes le
 EMPTY = "minutes > 0"                           # minutes since A became empty, negative: until it does
 BEFORE = "minutes BETWEEN -30 AND -1"
 AFTER = "minutes BETWEEN 1 AND 30"
+WENT_ON = "around - far_away"
 
 
-def prepare(db, planted=0.0):
-    """Bikes out of every station between two snapshots, and where a customer of A could go instead."""
+def prepare(db):
+    """One row per moment when a station A is empty, or will be within half an hour."""
     db.execute("""
-        CREATE OR REPLACE TEMP TABLE steps AS
-        SELECT station_id, ts_utc, day_type, hour, week(ts_london) AS week, state, bikes,
+        CREATE OR REPLACE TEMP TABLE steps AS       -- from one snapshot to the next
+        SELECT station_id, ts_utc, ts_london::DATE AS day, day_type, hour, state, bikes,
                bikes - LEAD(bikes) OVER w AS bikes_out,        -- out minus in
                date_diff('minute', ts_utc, LEAD(ts_utc) OVER w) AS minutes_to_next,
                CASE WHEN state = 'EMPTY'
@@ -54,66 +60,67 @@ def prepare(db, planted=0.0):
         WINDOW w AS (PARTITION BY station_id ORDER BY ts_utc),
                so_far AS (PARTITION BY station_id ORDER BY ts_utc ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
                from_now AS (PARTITION BY station_id ORDER BY ts_utc ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)""")
-    db.execute("""DELETE FROM steps WHERE minutes_to_next IS NULL OR minutes_to_next > 7 OR state = 'OUT_OF_SERVICE'
-                  OR abs(bikes_out) > 4""")                     # more than four at once is a van
-    db.execute("""
+    db.execute(f"""
         CREATE OR REPLACE TEMP TABLE pairs AS
-        SELECT a.station_id AS a, b.station_id AS b,
-               111195 * sqrt(power(a.lat - b.lat, 2) + power((a.lon - b.lon) * cos(radians(a.lat)), 2)) AS metres
-        FROM open_stations a JOIN open_stations b ON a.station_id <> b.station_id""")
-    # nr: 1 is the nearest station with a bike, 2 the second nearest. Far away the order does not matter.
-    for table, distance, order in (("around", "metres <= 515", "p.metres"),
-                                   ("far_away", "metres BETWEEN 700 AND 1200", "hash(p.b)")):
-        db.execute(f"""
-            CREATE OR REPLACE TEMP TABLE {table} AS
-            SELECT p.a, p.b, p.metres, x.ts_utc, x.day_type, x.hour, x.week, x.minutes, d.trips_out / 12 AS customers,
-                   ROW_NUMBER() OVER (PARTITION BY p.a, x.ts_utc ORDER BY {order}) AS nr
-            FROM (SELECT * FROM pairs WHERE {distance}) p
-            JOIN steps x ON x.station_id = p.a AND x.minutes >= -30
-            JOIN steps y ON y.station_id = p.b AND y.ts_utc = x.ts_utc AND y.bikes > 0
-            JOIN demand_hour d ON d.station_id = p.a AND d.day_type = x.day_type AND d.hour = x.hour
-            WHERE d.trips_out >= {MIN_CUSTOMERS}""")
-    # As many stations far away as around, in every moment.
+        SELECT * FROM (
+            SELECT a.station_id AS a, b.station_id AS b,
+                   111195 * sqrt(power(a.lat - b.lat, 2) + power((a.lon - b.lon) * cos(radians(a.lat)), 2)) AS metres
+            FROM open_stations a JOIN open_stations b ON a.station_id <> b.station_id)
+        WHERE metres <= {FAR[1]}""")
+    db.execute(f"""
+        CREATE OR REPLACE TEMP TABLE empty_near AS  -- how many empty stations are there near B?
+        SELECT p.b AS station_id, x.ts_utc, COUNT(*) AS empties
+        FROM steps x
+        JOIN demand_hour d USING (station_id, day_type, hour)
+        JOIN pairs p ON p.a = x.station_id AND p.metres <= {WALK}
+        WHERE x.state = 'EMPTY' AND d.trips_out >= 1
+        GROUP BY ALL""")
+    db.execute("""DELETE FROM steps WHERE minutes_to_next IS NULL OR minutes_to_next > 7 OR state = 'OUT_OF_SERVICE'
+                  OR abs(bikes_out) > 4""")         # more than four at once is a van
     db.execute("""
-        CREATE OR REPLACE TEMP TABLE far_away AS
-        SELECT far_away.* FROM far_away
-        JOIN (SELECT a, ts_utc, COUNT(*) AS n FROM around GROUP BY ALL) c ON c.a = far_away.a AND c.ts_utc = far_away.ts_utc
-        WHERE nr <= n""")
-    if planted:
-        db.execute("SELECT setseed(0.5)")
-        db.execute(f"""
-            CREATE OR REPLACE TEMP TABLE planted AS
-            SELECT b, ts_utc, SUM(floor(? * customers) + (random() < ? * customers - floor(? * customers))::INT) AS bikes
-            FROM around WHERE nr = 1 AND {EMPTY} GROUP BY ALL""", [planted] * 3)
-        db.execute("""UPDATE steps SET bikes_out = bikes_out + planted.bikes FROM planted
-                      WHERE steps.station_id = planted.b AND steps.ts_utc = planted.ts_utc""")
-
-
-def share_who_went_on(db, which="nr = 1", when=EMPTY, table="around", demand=1.0):
-    """Extra bikes out of B divided by the customers of A. demand: customers now, compared with last year."""
-    extra, customers = db.execute(f"""
-        WITH moments AS (SELECT * FROM {table} WHERE {which} AND {when}),
-        normal AS (
-            SELECT p.a, p.b, y.day_type, y.hour, AVG(y.bikes_out) AS bikes_out
-            FROM (SELECT DISTINCT a, b FROM moments) p
-            JOIN steps y ON y.station_id = p.b AND y.bikes > 0
-            JOIN steps x ON x.station_id = p.a AND x.ts_utc = y.ts_utc AND x.state <> 'EMPTY'
-            GROUP BY ALL
+        CREATE OR REPLACE TEMP TABLE extra AS       -- bikes out of B, compared with normal
+        WITH b AS (
+            SELECT s.*, COALESCE(empties, 0) AS empties FROM steps s LEFT JOIN empty_near USING (station_id, ts_utc) WHERE bikes > 0
         ),
-        measured AS (       -- a station that is near several empty ones is only counted once
-            SELECT m.a, m.ts_utc, m.customers, (y.bikes_out - n.bikes_out) / COUNT(*) OVER (PARTITION BY m.b, m.ts_utc) AS extra
-            FROM moments m
-            JOIN steps y ON y.station_id = m.b AND y.ts_utc = m.ts_utc
-            JOIN normal n ON n.a = m.a AND n.b = m.b AND n.day_type = m.day_type AND n.hour = m.hour
+        normal AS (
+            SELECT station_id, day_type, hour, AVG(bikes_out) AS bikes_out FROM b WHERE empties = 0 GROUP BY ALL
         )
-        SELECT SUM(extra), (SELECT SUM(customers) FROM (SELECT DISTINCT a, ts_utc, customers FROM measured))
-        FROM measured""").fetchone()
-    return extra / (customers * demand) if customers else 0.0
+        SELECT b.station_id, b.ts_utc, b.empties, b.bikes_out - normal.bikes_out AS extra
+        FROM b JOIN normal USING (station_id, day_type, hour)""")
+    db.execute(f"""
+        CREATE OR REPLACE TEMP TABLE others AS      -- every station B with a bike, near A or far away
+        SELECT p.a, x.ts_utc, x.day, x.minutes, d.trips_out / 12 AS customers, p.metres, e.extra,
+               e.empties - (x.state = 'EMPTY' AND p.metres <= {WALK})::INT AS other_empties     -- not counting A itself
+        FROM steps x
+        JOIN demand_hour d USING (station_id, day_type, hour)
+        JOIN pairs p ON p.a = x.station_id
+        JOIN extra e ON e.station_id = p.b AND e.ts_utc = x.ts_utc
+        WHERE x.minutes >= -30 AND d.trips_out >= {MIN_CUSTOMERS}""")
+    db.execute(f"""
+        CREATE OR REPLACE TEMP TABLE moments AS
+        SELECT a, ts_utc, day, minutes, customers,
+               MIN(metres) AS metres,                                   -- to the nearest station with a bike
+               arg_min(extra, metres) AS nearest,
+               COUNT(*) FILTER (metres <= {WALK}) AS stations,
+               SUM(extra) FILTER (metres <= {WALK}) AS around,
+               COUNT(*) FILTER (metres <= {WALK})                       -- as many far away as around
+                   * AVG(extra) FILTER (metres BETWEEN {FAR[0]} AND {FAR[1]} AND other_empties = 0) AS far_away
+        FROM others
+        GROUP BY ALL
+        HAVING MIN(metres) <= {WALK} AND MAX(other_empties) FILTER (metres <= {WALK}) <= 0 AND far_away IS NOT NULL""")
 
 
-def went_on_around(db, when=EMPTY, demand=1.0):
-    """All stations within 515 metres, minus as many stations far away."""
-    return share_who_went_on(db, "TRUE", when, demand=demand) - share_who_went_on(db, "TRUE", when, "far_away", demand)
+def share(db, what=WENT_ON, when=EMPTY, demand=1.0):
+    """Extra bikes divided by the customers of A. demand: customers now, compared with last year."""
+    answer = db.execute(f"SELECT SUM({what}) / SUM(customers) FROM moments WHERE {when}").fetchone()[0]
+    return (answer or 0.0) / demand
+
+
+def interval(db, what=WENT_ON, when=EMPTY, demand=1.0):
+    """95% interval: the same calculation on days drawn at random from the days we have."""
+    days = np.array(db.execute(f"SELECT SUM({what}), SUM(customers) FROM moments WHERE {when} GROUP BY day ORDER BY day").fetchall())
+    drawn = days[np.random.default_rng(1).integers(0, len(days), (5000, len(days)))].sum(axis=1)
+    return np.quantile(drawn[:, 0] / drawn[:, 1] / demand, [0.025, 0.975])
 
 
 def demand_now(db):
@@ -124,10 +131,10 @@ def demand_now(db):
     return seen / journeys / SEEN
 
 
-def paris_rate(db, which="nr = 1"):
+def paris_rate(db, when=EMPTY):
     """The share who go on that the estimate assumes, for the same customers."""
     return db.execute(f"""SELECT 1 - SUM(metres * customers) / SUM(customers) * {config.GIVE_UP_PER_METRE}
-                          FROM around WHERE {which} AND {EMPTY}""").fetchone()[0]
+                          FROM moments WHERE {when}""").fetchone()[0]
 
 
 def paris_rate_stays(paris, nearest, around):
@@ -136,7 +143,7 @@ def paris_rate_stays(paris, nearest, around):
 
 
 def percent(share):
-    return f"{round(share, 2) + 0:.0%}"         # + 0 turns -0% into 0%
+    return f"{round(share, 2) + 0:.0%}"             # + 0 turns -0% into 0%
 
 
 def check(database):
@@ -144,34 +151,35 @@ def check(database):
     db.execute("SET memory_limit = '4GB'")
     prepare(db)
     demand = demand_now(db)
-    print(f"Customers now, compared with last year: {percent(demand)}\n")
+    used, met_an_empty_station = db.execute(f"""
+        SELECT (SELECT SUM(customers) FROM moments WHERE {EMPTY}), SUM(trips_out / 12)
+        FROM station_state JOIN demand_hour USING (station_id, day_type, hour) WHERE state = 'EMPTY'""").fetchone()
+    print(f"Customers now, compared with last year: {percent(demand)}")
+    print(f"Measured on {used:,.0f} customers, {percent(used / met_an_empty_station)} of those who met an empty station")
 
-    print(f"{'Nearest station with a bike':32}{'went on, measured':>18}{'assumed (Paris rate)':>22}")
-    for low, high in BANDS:
-        which = f"nr = 1 AND metres > {low} AND metres <= {high}"
-        measured = percent(share_who_went_on(db, which, demand=demand))
-        print(f"{f'{low} to {high} metres away':32}{measured:>18}{percent(paris_rate(db, which)):>22}")
-    nearest, around, paris = share_who_went_on(db, demand=demand), went_on_around(db, demand=demand), paris_rate(db)
-    print(f"{'all of them':32}{percent(nearest):>18}{percent(paris):>22}")
-    weeks = [row[0] for row in db.execute("SELECT DISTINCT week FROM around ORDER BY 1").fetchall()]
-    by_week = [percent(share_who_went_on(db, f"nr = 1 AND week = {week}", demand=demand)) for week in weeks]
-    print(f"{'week by week':32}{', '.join(by_week):>18}")
-    print(f"{'All stations within 515 metres':32}{percent(around):>18}{percent(paris):>22}")
-    print("\nThe Paris rate stays." if paris_rate_stays(paris, nearest, around)
-          else "\nThe estimate of lost trips has to use our own answer.")
+    print(f"\n{'Extra bikes, in % of customers':34}{'half hour before':>18}{'half hour after':>18}{'all the time':>15}")
+    for name, what in (("nearest station with a bike", "nearest"), ("all stations within 515 metres", "around"),
+                       ("as many, too far away", "far_away"), ("went on: around minus far away", WENT_ON)):
+        before, after, always = (percent(share(db, what, when, demand)) for when in (BEFORE, AFTER, EMPTY))
+        print(f"{name:34}{before:>18}{after:>18}{always:>15}")
+    print(f"{'95% interval':34}" + "".join(f"{' to '.join(map(percent, interval(db, when=when, demand=demand))):>{width}}"
+                                          for when, width in ((BEFORE, 18), (AFTER, 18), (EMPTY, 15))))
 
-    print(f"\n{'Control 1. Does it start then?':32}{'half hour before':>18}{'half hour after':>18}")
-    for name, which, table in (("nearest station with a bike", "nr = 1", "around"),
-                               ("all stations within 515 metres", "TRUE", "around"), ("as many, too far away", "TRUE", "far_away")):
-        before, after = (percent(share_who_went_on(db, which, when, table, demand)) for when in (BEFORE, AFTER))
-        print(f"{name:32}{before:>18}{after:>18}")
-    print(f"Control 2. A single station 700 to 1,200 metres away: "
-          f"{percent(share_who_went_on(db, table='far_away', demand=demand))} (should be 0%)")
-    for planted in (0.3, 0.6):
-        prepare(db, planted)
-        found, found_around = share_who_went_on(db) - nearest * demand, went_on_around(db) - around * demand
-        print(f"Control 3. {planted:.0%} more customers planted: found {percent(found)} at the nearest station, "
-              f"{percent(found_around)} around")
+    print("\nWhich stations lend out more while A is empty? Extra bikes per station in 100 periods of five minutes")
+    for low, high in ((0, 150), (150, 250), (250, 350), (350, 450), (450, 515), (515, 700), FAR):
+        extra = db.execute(f"""
+            SELECT 100 * AVG(o.extra - m.far_away / m.stations)
+            FROM others o JOIN moments m USING (a, ts_utc)
+            WHERE m.{EMPTY} AND other_empties = 0 AND o.metres > {low} AND o.metres <= {high}""").fetchone()[0]
+        print(f"{f'{low} to {high} metres away':34}{extra:>18.1f}")
+
+    print(f"\n{'Distance to the nearest bike':34}{'went on, nearest':>18}{'went on, around':>18}{'Paris rate':>15}")
+    for low, high in ((0, 200), (200, 300), (300, WALK), (0, WALK)):
+        when = f"{EMPTY} AND metres > {low} AND metres <= {high}"
+        print(f"{f'{low} to {high} metres' if low or high < WALK else 'all':34}{percent(share(db, 'nearest', when, demand)):>18}"
+              f"{percent(share(db, WENT_ON, when, demand)):>18}{percent(paris_rate(db, when)):>15}")
+    stays = paris_rate_stays(paris_rate(db), share(db, "nearest", demand=demand), share(db, demand=demand))
+    print("\nThe Paris rate stays." if stays else "\nThe estimate of lost trips has to use our own answer.")
     db.close()
 
 

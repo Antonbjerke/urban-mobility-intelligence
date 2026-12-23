@@ -3,12 +3,13 @@ import build_database
 import check_giving_up
 import duckdb
 import pytest
+from check_giving_up import AFTER, BEFORE, share
 
 
 def london(far_away_is_busy=False, twin=False):
-    """24 customers normally come to A between 8 and 9: two every five minutes. A has bikes the whole Thursday hour, but on
-    Wednesday it is empty from 8:30. One bike normally leaves B, 200 metres away, every five minutes. When A is empty it
-    is two: half of A's customers went on to B. C is 900 metres away, too far to walk to.
+    """24 customers normally come to A between 8 and 9: two every five minutes. A has bikes on seven normal weekdays, but on
+    Wednesday 2 December it is empty from 8:30. One bike normally leaves B, 200 metres away, every five minutes. When A is
+    empty it is two: half of A's customers went on to B. C is 900 metres away, too far to walk to.
     A twin is a copy of A at the same address."""
     db = duckdb.connect()
     build_database.set_variables(db, "2026-12-01", "2026-12-31")
@@ -22,9 +23,10 @@ def london(far_away_is_busy=False, twin=False):
     db.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, -0.1, 40, NULL, 'Test', 'central')", stations)
     for step in range(12):
         since_empty = max(0, step - 6)
-        for day, a, b, c in ((2, 0 if step >= 6 else 10, 39 - step - since_empty, 39 - since_empty * far_away_is_busy), (3, 10, 39 - step, 39)):
+        normal = [(day, 10, 39 - step, 39) for day in (3, 4, 7, 8, 9, 10, 11)]
+        for day, a, b, c in [(2, 0 if step >= 6 else 10, 39 - step - since_empty, 39 - since_empty * far_away_is_busy)] + normal:
             db.executemany("INSERT INTO station_status VALUES (?, ?, 40, ?, 0, 40)",
-                           [(station, f"2026-12-0{day} 08:{5 * step:02d}", bikes) for station, bikes in ((1, a), (2, b), (3, c), (4, a))])
+                           [(station, f"2026-12-{day:02d} 08:{5 * step:02d}", bikes) for station, bikes in ((1, a), (2, b), (3, c), (4, a))])
     db.execute(build_database.read_sql("04_summary.sql").split("-- 14. DAILY TRIPS")[0])
     check_giving_up.prepare(db)
     return db
@@ -32,25 +34,27 @@ def london(far_away_is_busy=False, twin=False):
 
 def test_share_who_went_on():
     db = london()
-    assert check_giving_up.share_who_went_on(db) == pytest.approx(0.5)
-    assert check_giving_up.share_who_went_on(db, demand=0.5) == pytest.approx(1)        # with half as many customers, everyone went on
-    assert check_giving_up.went_on_around(db) == pytest.approx(0.5)
+    assert share(db, "nearest") == pytest.approx(0.5)
+    assert share(db) == pytest.approx(0.5)
+    assert share(db, demand=0.5) == pytest.approx(1)        # with half as many customers, everyone went on
 
 
 def test_it_starts_when_the_station_becomes_empty():
     db = london()
-    assert check_giving_up.share_who_went_on(db, when=check_giving_up.BEFORE) == pytest.approx(0)
-    assert check_giving_up.share_who_went_on(db, when=check_giving_up.AFTER) == pytest.approx(0.5)
+    assert share(db, when=BEFORE) == pytest.approx(0)
+    assert share(db, when=AFTER) == pytest.approx(0.5)
 
 
 def test_a_busy_day_everywhere_does_not_count_as_going_on():
     # C also lends out one more bike every five minutes, so the extra bikes from B prove nothing.
-    assert check_giving_up.went_on_around(london(far_away_is_busy=True)) == pytest.approx(0)
+    db = london(far_away_is_busy=True)
+    assert share(db, "around") == pytest.approx(0.5)
+    assert share(db) == pytest.approx(0, abs=0.05)
 
 
-def test_a_station_near_two_empty_ones_is_only_counted_once():
-    # Twice as many customers, but still only one extra bike.
-    assert check_giving_up.share_who_went_on(london(twin=True)) == pytest.approx(0.25)
+def test_two_empty_stations_at_the_same_time_are_left_out():
+    # Nobody knows which of them the extra customers came from.
+    assert london(twin=True).execute("SELECT COUNT(*) FROM moments WHERE minutes > 0").fetchone()[0] == 0
 
 
 @pytest.mark.parametrize("nearest, around, stays", [(0.3, 0.6, True), (0.36, 0.2, True), (0.6, 0.64, True), (0.34, 0.2, False), (0.66, 0.9, False)])
