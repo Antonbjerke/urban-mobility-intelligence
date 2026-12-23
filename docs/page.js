@@ -6,6 +6,7 @@ const gbp = (v, d = 0) => '£' + d3.format(`,.${d}f`)(v);
 const num = d3.format(',.0f'), one = d3.format(',.1f');
 const few = (v) => (v < 0.05 ? '0' : v < 10 ? one(v) : num(v));                                  // 0.4, 3.1, 24
 const about = (v) => num(v >= 1000 ? Math.round(v / 100) * 100 : v >= 100 ? Math.round(v / 10) * 10 : v);   // 4,137 -> 4,100
+const say = (v) => (v < 100 ? few(v) : about(v));                                                // in a sentence: 3.1, 24, 720
 const plural = (n, word) => `${num(n)} ${word}${Math.round(n) === 1 ? '' : 's'}`;
 const pct = (v) => (v > 0 && v < 1 ? '<1%' : Math.round(v) + '%');   // v is 0 to 100
 const hh = (h) => String(((+h % 24) + 24) % 24).padStart(2, '0') + ':00';
@@ -172,7 +173,7 @@ dash.draw('mapline', (el) => {
   const r = rows('by_hour'), p = P(); if (!r) { el.textContent = '…'; return; }
   const key = p.day + '-' + (p.hour === '' ? 'all' : p.hour), d = r.find((x) => x.key === key), w = 'key=' + key;
   const when = p.hour === '' ? `On an average ${p.day}` : `Between ${hh(p.hour)} and ${hh(+p.hour + 1)}`, where = p.area ? ` in ${p.area}` : '';
-  if (p.show === 'lost') el.replaceChildren(`${when}, empty stations${where} cost about `, mark(few(d.lost), 'by_hour', 'lost', w), ` trips${p.hour === '' ? ' a day' : ''}.`);
+  if (p.show === 'lost') el.replaceChildren(`${when}, empty stations${where} cost about `, mark(say(d.lost), 'by_hour', 'lost', w), ` trips${p.hour === '' ? ' a day' : ''}.`);
   else el.replaceChildren(`${when}, `, mark(one(d[p.show + '_pct']) + '%', 'by_hour', p.show + '_pct', w), ` of stations${where} are ${p.show}${p.hour === '' ? ' at any moment' : ''}.`);
 });
 dash.draw('mapdots', {
@@ -229,12 +230,12 @@ dash.draw('mapdots', {
 // Size and colour of the circles. The legend under the map is drawn with the same rules.
 function dotLook(p, width) {
   const base = width / 100, whole = p.hour === '', color = p.show === 'full' ? C[1] : C[0];
-  if (p.show === 'lost') { const top = whole ? TOP_DAY : TOP_HOUR; return { fill: () => color, radius: (v) => Math.max(1.1, Math.sqrt(Math.min(1, v / top)) * base * 2.7), opacity: 0.6, samples: whole ? [1, 5, 10] : [0.5, 1, 3], words: (v) => (v === 1 ? '1 trip' : v) }; }
+  if (p.show === 'lost') { const top = whole ? TOP_DAY : TOP_HOUR; return { fill: () => color, radius: (v) => Math.max(1.1, Math.sqrt(Math.min(1, v / top)) * base * 2.7), opacity: 0.6, samples: whole ? [1, 4, 8] : [0.5, 1, 2], words: (v) => (v === 1 ? '1 trip' : v) }; }
   const top = whole ? 40 : 60;
   const fill = (v) => `color-mix(in srgb, ${color} ${Math.round(8 + 92 * Math.sqrt(Math.min(1, v / top)))}%, var(--color-panel))`;
   return { fill, outline: 'var(--chart-reference)', radius: () => Math.max(2.6, base * 0.52), opacity: 1, samples: whole ? [0, 10, 40] : [0, 20, 60], words: (v) => (v === top ? v + '% or more' : v + '%') };
 }
-const TOP_DAY = 12, TOP_HOUR = 4;      // trips: circles stop growing here
+const TOP_DAY = 8, TOP_HOUR = 2.5;      // trips: circles stop growing here
 dash.draw('legend', (el) => {
   const maps = document.querySelectorAll('.bk-map'), w = [...maps].reduce((t, e) => t || e.clientWidth, 0); if (!w || !rows('stations')) { el.replaceChildren(); return; }
   const p = P(), look = dotLook(p, w), item = (r, fill, opacity, line, words, width = 0.75) => {
@@ -306,7 +307,7 @@ dash.draw('planline', (el) => {
   if (s.won < 0.5) { el.textContent = `On the ${p.day} ${SHIFT[p.shift]}, extra stops${where} win back nothing. Leave the vans where they are.`; return; }
   const m = mark(few(s.won), 'plan_sum', 'won', ''); delete m.dataset.where; m.dataset.row = '0';
   const all = (rows('by_hour') || []).find((d) => d.key === p.day + '-all');
-  el.replaceChildren(`On the ${p.day} ${SHIFT[p.shift]}, ${plural(s.vans, 'van')}${where} win${s.vans === 1 ? 's' : ''} back about `, m, `${all ? ` of the ${few(all.lost)}` : ''} trips lost a day.${s.vans < +p.nvans ? ' More vans would add nothing.' : ''}`);
+  el.replaceChildren(`On the ${p.day} ${SHIFT[p.shift]}, ${plural(s.vans, 'van')}${where} win${s.vans === 1 ? 's' : ''} back about `, m, `${all ? ` of the ${say(all.lost)}` : ''} trips lost a day.${s.vans < +p.nvans ? ' More vans would add nothing.' : ''}`);
 });
 text('plantest', () => {
   const s = rows('plan_sum')[0]; if (!s.vans) return '';
@@ -382,16 +383,18 @@ dash.draw('zones', (el) => {
 
 // ---------- one station
 const here = () => 'station_id=' + current().station_id;
+const refillOf = (s) => d3.greatest((rows('refill') || []).filter((r) => r.station_id === s.station_id), (r) => r.lost);      // its worst three hours
 text('sname', () => current().name);
 text('ssentence', () => {
   const s = current(), n = rows('stations').length;
   if (s.trips_week === 0) return `${s.borough}. There are no journeys from here in last year’s files, so the loss cannot be estimated.`;
   if (s.empty_hours_day < 0.05) return `${s.borough}. This station is almost never empty, so it loses almost nothing.`;
   if (s.lost < 0.5) return `${s.borough}. This station almost never loses a trip: when it is empty, few customers come or the next bike is close.`;
-  return `${s.borough}. Number ${s.loss_rank} of ${n} by lost trips. The worst hour starts at ${hh(s.worst_hour)} on ${s.worst_day_type}s.`;
+  const need = refillOf(s);
+  return `${s.borough}. Number ${s.loss_rank} of ${n} by lost trips. ${need ? `It is worst from ${hh(need.from_hour)} to ${hh(need.from_hour + 3)} on ${need.day_type}s.` : `The worst hour starts at ${hh(s.worst_hour)} on ${s.worst_day_type}s.`}`;
 });
 text('sadvice', () => {
-  const s = current(), close = nearby(s), need = d3.greatest(rows('refill').filter((r) => r.station_id === s.station_id), (r) => r.lost);
+  const s = current(), close = nearby(s), need = refillOf(s);
   if (s.trips_week === 0 || s.lost < 1) return '';
   const bring = need ? `bring ${plural(need.bikes, 'bike')} before ${hh(need.from_hour)} on ${need.day_type}s` : '';
   const other = close.length && s.lost_low < s.lost / 2 ? d3.least(close, (d) => d.o.empty_hours_day) : null;      // most customers had a bike nearby
@@ -426,7 +429,7 @@ dash.draw('days', (el) => {
 
 // ---------- what if
 const W = () => rows('whatif')[0];
-const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris.', lost_high: 'Everyone who meets an empty station gives up.' };
+const WHO = { lost_low: 'Everyone who has a bike within 300 m walks there. Beyond that, the further away it is, the more give up.', lost: 'The further away the next bike is, the more of them give up: 0.194% per metre, as measured in Paris. The collected data fits that: about half of the customers go on.', lost_high: 'Everyone who meets an empty station gives up.' };
 text('whotext', () => WHO[P().who]);
 text('wbefore', () => num(W().before)); text('wsaved', () => num(W().saved)); text('wgbp', () => gbp(W().gbp)); text('wrefill', () => num(P().refill));
 dash.draw('wsentence', (el) => { const r = rows('whatif'), p = P(); if (!r) { el.textContent = '…'; return; } if (!p.refill) { el.textContent = 'Move the slider to see what refilling is worth.'; return; } el.replaceChildren(`Keeping ${p.refill} of ${rows('stations').length} stations filled removes `, mark(Math.round(r[0].share * 100) + '%', 'whatif', 'share', ''), ' of the loss.'); el.querySelectorAll('span').forEach((s) => { delete s.dataset.where; s.dataset.row = '0'; }); });
