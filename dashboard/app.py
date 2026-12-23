@@ -85,7 +85,7 @@ st.title(f"Empty bike stations cost about {about(total.lost)} trips a week")
 if info.is_demo:
     st.warning("Demo: stations and journeys are real, but bike availability is simulated.")
 st.write(f"That is 1 in {total.one_in:.0f} trips, worth about £{about(total.pounds)}. Nobody can see what a customer does at an "
-         f"empty station. If everyone walks to the next one it is {about(total.low)} trips, if everyone gives up {about(total.high)}.")
+         f"empty station. If everyone walks up to 300 metres it is {about(total.low)} trips, if everyone gives up {about(total.high)}.")
 
 overview, area_page, station_page, ask_page = st.tabs(["Overview", "My area", "My station", "Ask a question"])
 
@@ -107,7 +107,7 @@ with overview:
             "station": "Station", "before": "Needs bikes by",
             "bikes_to_bring": st.column_config.NumberColumn("Bring", format="%d bikes"),
             "lost_trips": st.column_config.NumberColumn("Trips lost per day", format="%.1f")})
-    st.caption("The worst three hours of each station. The number of bikes is enough on four days out of five.")
+    st.caption("The worst three hours of each station. The number of bikes is enough on four days out of five, but never more than the 20 a van can carry.")
 
     st.subheader("When the trips are lost")
     zones = get("""
@@ -135,7 +135,7 @@ with overview:
         st.write(f"""
 - **What we know:** how many bikes every station had, every 5 minutes from {info.from_date:%d %B} to {info.to_date:%d %B %Y}.
 - **What we estimate:** how many customers were turned away. We use the number of trips from the same station and hour one year earlier.
-- **What we assume:** the further away the next bike is, the more customers give up: 0.194% per metre, measured in a study of bike hire in Paris. Our own data fits that: about half of the customers go on to another station.
+- **What we assume:** the further away the next bike is, the more customers give up: 0.194% per metre, measured in a study of bike hire in Paris. Our own data points to a somewhat higher loss: there, roughly 4 in 10 customers go on to another station, and the estimate assumes a little more than half.
 - **What a trip is worth:** £{config.INCOME_PER_TRIP:.2f}, TfL's income from cycle hire divided by the number of hires. Most hires are by members who have already paid.
 - **What makes the figure too low:** trips that were already lost last year are not in the numbers.""")
 
@@ -170,17 +170,20 @@ with area_page:
             width="stretch")
     with st.expander("All stations in the area"):
         st.dataframe(
-            get("""SELECT name, trips_week, lost_trips_week, lost_trips_week_low, lost_trips_week_high, empty_hours_day, full_hours_day
+            get("""SELECT name, NULLIF(trips_week, 0) AS trips_week, IF(trips_week > 0, lost_trips_week, NULL) AS lost_trips_week,
+                          IF(trips_week > 0, lost_trips_week_low, NULL) AS lost_trips_week_low,
+                          IF(trips_week > 0, lost_trips_week_high, NULL) AS lost_trips_week_high, empty_hours_day, full_hours_day
                    FROM station_summary WHERE borough = ? ORDER BY loss_rank_borough""", [area.borough]),
             hide_index=True, width="stretch",
             column_config={
                 "name": "Station",
                 "trips_week": st.column_config.NumberColumn("Trips/week", format="%.0f"),
                 "lost_trips_week": st.column_config.NumberColumn("Lost", format="%.0f"),
-                "lost_trips_week_low": st.column_config.NumberColumn("Lost if all walk", format="%.0f"),
+                "lost_trips_week_low": st.column_config.NumberColumn("Lost if all walk 300 m", format="%.0f"),
                 "lost_trips_week_high": st.column_config.NumberColumn("Lost if all give up", format="%.0f"),
                 "empty_hours_day": st.column_config.NumberColumn("Hours empty/day", format="%.1f"),
                 "full_hours_day": st.column_config.NumberColumn("Hours full/day", format="%.1f")})
+        st.caption("None: there are no journeys from last year, so the loss is unknown.")
 
 # ---------------------------------------------------------------- My station
 with station_page:
