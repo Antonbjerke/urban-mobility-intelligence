@@ -45,9 +45,9 @@ CENTRAL_KM = 3.5
 INNER_KM = 6.0
 
 
-def find_database(choices=(DATABASE, SUMMARY_DATABASE, DEMO_DATABASE)):
+def find_database(choices=None):
     """The first database that exists: with everything, with only the summary tables, or with demo data."""
-    for path in choices:
+    for path in choices or (DATABASE, SUMMARY_DATABASE, DEMO_DATABASE):
         if os.path.exists(path):
             return path
     raise SystemExit("No database yet. The README shows how to build one.")

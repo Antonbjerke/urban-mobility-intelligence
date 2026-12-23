@@ -1,5 +1,7 @@
-# Data: too large for the repository, or rebuilt from the raw files
-/data/
+# Data: too large for the repository, or rebuilt from the raw files.
+# The small file with the results is kept, so the dashboard starts without building anything.
+/data/*
+!/data/summary.duckdb
 src/data/
 
 # Secrets

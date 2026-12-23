@@ -1,6 +1,7 @@
 """Dashboard for people who are not technical.
 
     streamlit run dashboard/app.py
+    streamlit run dashboard/app.py -- data/demo.duckdb      # another database
 
 Every page answers one question in one sentence first. Tables and method are folded away
 for those who want them.
@@ -36,7 +37,7 @@ st.set_page_config(page_title="London bike hire", layout="centered")
 
 # ---------------------------------------------------------------- Helpers
 try:
-    DATABASE = config.find_database()
+    DATABASE = config.find_database([word for word in sys.argv[1:] if word.endswith(".duckdb")])
 except SystemExit as message:
     st.error(str(message))
     st.stop()
