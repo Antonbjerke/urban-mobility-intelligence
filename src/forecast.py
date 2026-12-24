@@ -130,6 +130,9 @@ def main(database):
     ranked = go_first(stations, bikes, free, taken[:, :, here], returned[:, :, here], now)
 
     print(f"London, {now:%A %H:%M}. {((bikes == 0) & (free > 0)).sum()} stations are empty now.\n")
+    if not ranked:                                          # at night, when almost nobody comes
+        print(f"No station needs more bikes in the next {HOURS} hours.")
+        return
     print(f"  Bikes   Empty in   Customers who find\n    now    an hour   it empty in {HOURS} hours   Bring")
     for row in ranked[:10]:
         print(f"{row['bikes']:7}{row['empty_in_an_hour']:11.0%}{row['customers']:21.0f}{row['bring']:8}   {row['name']}")

@@ -51,16 +51,22 @@ def test_live_forecast_names_the_station_that_needs_bikes(database, monkeypatch,
     live = {1: (2, 8), 2: (0, 10), 3: (9, 1), 4: (0, 0)}
     monkeypatch.setattr(forecast, "read_live", lambda: {n: {"bikes": b, "empty_docks": f} for n, (b, f) in live.items()})
 
+    hour = 8
+
     class Clock(datetime):
         @classmethod
         def now(cls, zone):
-            return cls(2026, 12, 2, 8, 0, tzinfo=zone)
+            return cls(2026, 12, 2, hour, 0, tzinfo=zone)
     monkeypatch.setattr(forecast, "datetime", Clock)
     forecast.main(database)
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "London, Wednesday 08:00. 1 stations are empty now."
     # Ten customers are too many for two bikes. But a station that has bikes runs out 0.7 times as often as calculated.
     assert lines[4].split() == ["2", "70%", "7", "8", "Alpha", "Street,", "Soho"] and len(lines) == 5
+
+    hour = 2                                                            # nobody comes at night: say so, not an empty table
+    forecast.main(database)
+    assert capsys.readouterr().out.splitlines()[-1] == "No station needs more bikes in the next 3 hours."
 
 
 def test_the_correction_is_measured_against_the_calculation():
